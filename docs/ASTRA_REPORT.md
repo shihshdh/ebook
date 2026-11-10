@@ -365,3 +365,84 @@ iOS 验证范围仅为单元测试的 iOS 传输分支，以及安卓 WebView �
 - 最终Windows真实Tauri测试：旧账户补源与设置保留通过，首图预取夹具94ms且只请求一次；暖缓存《血之辙》详情154ms、首图2220ms。真实站点仍有网络波动，早轮19.7秒记录没有删掉。
 - APK 103个前端资源逐字节一致；IPA 97个一致、6个文本仅换行差异，arm64/iOS15/0.4.1/build30、CI SHA256均通过。正式APK证书与0.4.0一致。
 - Windows与Android正式包重建完成，Gradle已停；独立Windows验收程序和本轮preview均关闭。未安装到实际用户设备。完整证据见RELEASE_0.4.1_VERIFICATION.md。
+
+
+## 第十六轮 · 阅读器渲染 · 2026-11-10
+
+### 范围与执行顺序
+
+工作树 librarium-reader，分支 perf/reader-rendering，起点 main 3781fae。先 npm install，再按 R13-1 基线 → R13-2 每项交替 A/B → R13-3 回归执行。产品改动仅 src/pages/ComicReader.jsx；reader-buffer.js、所有请求/排队/并发/预取/请求头文件、动画与样式文件均保持原样。没有访问 librarium-ios，没有启动桌面客户端，没有打包、推送、合并或发版。
+
+### R13-1 · 本地夹具和基线
+
+新增 scripts/perf/reader-frames.mjs。使用 Playwright 驱动本机 Chrome headless，402×874、DPR 3、CPU 4 倍降速、触屏、iPhone UA、安全区62/34。仅加载真实 Reader/BookSheet 与本地样式；拦截 App 入口，避免启动首页/目录发现。原生桥只接受 https://reader.fixture/，其余外发请求禁止；外链字体 CSS 本地返回空内容，A/B 使用相同系统字体回退。没有连接真实漫画源。
+
+图片由 sharp 从仓库本地 public/covers/featured/1779.webp 生成：页漫1600×2260（258967字节），长条漫800×12000（617071字节），JPEG质量85。每话200张，章节列表固定160ms、每次夹具 HTTP 固定350ms；A/B不改变这些参数，也不改变正式取图链路。回归沿用原脚本专门设置的慢图/一次失败输入。
+
+场景：strip/scroll 为20次半屏触摸下滑、再反向，停手后结束触摸以消除惯性；实测典型位置7140px→30px，脚本校验为9–11屏往返。page/turns 从第191张开始连续翻20张，跨到下一话，每次等待目标可见。entry 从详情真实阅读按钮点入，到图片可见并经过两次rAF；chrome 为三次呼出/收起上下栏，再打开/关闭目录。各场景尾部统一多录200ms，不把含尾部的 elapsed 当作纯首图耗时。
+
+采集 rAF间隔、LongTask、LoAF（脚本URL/函数/调用者/强制排版耗时）和 styleAndLayoutStart 至帧结束的尾段。LongTask阻塞=sum(max(duration−50,0))，LoAF阻塞另列；style/layout尾段不是精确的 layout-only CPU 时间，也不是全程排版总量。此机器headless rAF中位间隔约3.3ms，不能把帧数或p95换算成真实手机FPS。所有数字仅为夹具、同机相对值。
+
+main 3781fae 在产品修改前的三轮中位数如下（strip=长条漫，page=页漫；entry/scroll/turns/chrome含义见上）：
+
+| 版本 | 夹具 | 场景 | 帧数 | p95 ms | p99 ms | 最长帧 ms | >33.4ms 帧 | LongTask 阻塞 ms | LoAF 阻塞 ms | style/layout 尾段 ms |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| baseline | strip | entry | 81 | 9.9 | 76.6 | 76.6 | 2 | 21 | 23.1 | 0 |
+| baseline | strip | scroll | 5568 | 3.7 | 6.7 | 70 | 2 | 0 | 0 | 3.4 |
+| baseline | strip | chrome | 740 | 6.7 | 10 | 40 | 2 | 0 | 0 | 0 |
+| baseline | page | entry | 86 | 6.6 | 59.9 | 59.9 | 1 | 9 | 11.5 | 0.1 |
+| baseline | page | turns | 1255 | 6.4 | 16.8 | 40.1 | 1 | 0 | 0 | 0 |
+| baseline | page | chrome | 736 | 6.7 | 10.2 | 33.5 | 1 | 0 | 0 | 0 |
+
+
+### R13-2 · 逐项交替测量及取舍
+
+每个有效A/B均为三组，顺序A/B、B/A、A/B，每组分别跑两套图片的各场景；没有同时构建或执行其他本轮测试。为遵守同机相对比较，不把不同时段的数字直接拼成单项收益。
+
+1. **隔离条漫重渲染，保留。** 把条漫列表及单页拆成 ComicStrip / ComicScrollPage memo 组件；图片条目未变时保留节点，进度/菜单更新不再遍历整个200页列表；少量缓冲条目更新只重渲染相应页。重试回调用 useCallback 保持身份稳定，继续调用原缓冲器 retry。DOM类名、图片尺寸、占位比例、文案和事件语义保持一致。有效 memo-ab 中，条漫entry最长帧70→56.7ms、LongTask阻塞19→4ms；条漫chrome长帧数2→1、最长53.3→46.7ms。滚动最长66.5→66.6ms，没有稳定改善，因此继续查挂载发布时机。
+2. **合并条漫 ready 快照发布，保留。** 同一rAF内只发布最后一份已完成现有 preparedPage 的快照，减少到图时连续 setPages 导致的React提交；原缓冲器每次完成/继续调度仍立即执行。卸载时取消待发布帧，并检查章节key，避免迟到状态上屏。有效 publication-ab 的A为仅memo，条漫滚动最长73.3→53.3ms，LoAF渲染尾段4.4→0ms。最初全模式使用该方案时，页漫entry最长59.9→69.9ms、翻页36.6→43.4ms，未见收益；**页漫延后发布已撤回**，最终仅条漫合并，页漫保持原即时 setPages。模式判断通过ref读取，不因切换模式重建缓冲器，下载窗口/并发不变。
+3. **content-visibility CSS试验撤回。** 后续审查发现基线/候选可能加载了不同的重复样式，CSS对照隔离不完整；这批数据不作为有效因果证据。样式已完整恢复为3781fae，统一两边的样式入口后，重新跑完 publication-ab 和 final-ab。有效重测逐上下文检查 comic.css / reader.css 只加载一次，保留 styleIDs 供核对。没有依据无效数据保留CSS修改。
+
+LoAF脚本归属中出现 React 依赖模块的 performWorkUntilDeadline / dispatchDiscreteEvent；这支持先减少React树工作和提交次数，但不证明整个长帧都由React造成。解码、玻璃合成中未取得可单独归因的优化证据，现有解码流程、玻璃滤镜和动效参数保持不变。
+
+### main 与最终版同一时段交替三轮中位数
+
+A=main 3781fae，B=仅memo + 仅条漫按帧发布；以下是 final-ab，而不是把不同实验时段拼接：
+
+| 版本 | 夹具 | 场景 | 帧数 | p95 ms | p99 ms | 最长帧 ms | >33.4ms 帧 | LongTask 阻塞 ms | LoAF 阻塞 ms | style/layout 尾段 ms |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| baseline | strip | entry | 83 | 13.3 | 56.7 | 56.7 | 1 | 2 | 3.8 | 0.2 |
+| baseline | strip | scroll | 5596 | 3.5 | 6.7 | 80 | 1 | 0 | 0 | 5 |
+| baseline | strip | chrome | 758 | 6.7 | 10 | 56.8 | 2 | 1 | 5.8 | 0.2 |
+| baseline | page | entry | 87 | 3.7 | 60 | 60 | 1 | 5 | 8 | 0 |
+| baseline | page | turns | 1242 | 3.6 | 16.7 | 36.7 | 2 | 0 | 0 | 0 |
+| baseline | page | chrome | 749 | 6.6 | 10.1 | 33.4 | 0 | 0 | 0 | 0 |
+| candidate | strip | entry | 85 | 7 | 56.6 | 56.6 | 2 | 6 | 8.6 | 0 |
+| candidate | strip | scroll | 5583 | 3.5 | 6.7 | 56.8 | 1 | 0 | 0 | 0 |
+| candidate | strip | chrome | 759 | 6.6 | 10.1 | 36.7 | 1 | 0 | 0 | 0 |
+| candidate | page | entry | 84 | 6.7 | 56.6 | 56.6 | 1 | 7 | 8.4 | 0 |
+| candidate | page | turns | 1252 | 3.7 | 16.7 | 40 | 1 | 0 | 0 | 0 |
+| candidate | page | chrome | 740 | 6.7 | 13.3 | 36.7 | 1 | 0 | 0 | 0 |
+
+
+最终本机收益集中在条漫尾部：滚动最长80→56.8ms，chrome最长56.8→36.7ms、>33.4ms帧数2→1。滚动长帧数量仍为1；翻页最长36.7→40ms，没有稳定下降；入口长任务阻塞也没有稳定降低。**不能宣称全部场景达成无卡顿或翻页性能全面提升。** 这些尚未解决的情况保留在完整数字表中，没有删去负向结果。
+
+全套有效三轮表见 [summary.md](../scripts/perf/results-r13/summary.md)。baseline-r13 / memo-ab / publication-ab / final-ab 的原始rAF、LoAF脚本归属及时间戳以同名 .json.gz 无损保存；node scripts/perf/reader-frames-summary.mjs 可直接解压复算。重复样式、未完成试跑和错误滚动试跑未计入这些有效中位数，诊断原件留在本机 release/verification/reader-r13/discarded。仅memo的冻结对照为 scripts/perf/reader-memo.fixture.txt。
+
+### R13-3 · 回归与视觉约束
+
+- npm run build：通过，仅前端构建，没有平台打包。
+- node scripts/perf/reader-checks.mjs：通过。该工具启动/关闭本轮Vite，内部执行任务书原命令 node scripts/perf/comic-reader-turns.mjs optimized chromium ios。
+- 原脚本所有断言保留：慢图准备时仍显示上一张、连续翻页0白帧、跨话0白帧、多次跨章0白帧、原有下一话预热断言、重试503图片、条漫往返、RTL双页、详情多尺寸及玻璃栏交互均通过。maxResidentURLs=7，未放宽原有<=10断言。
+- 补充书签断言：已显示第11张时保存0:10；慢图期间进度保存page11、可见页亦为11（均为零基编号）；目录跳第7话后进度index6/page0；同一挂载阅读器内条漫↔翻页切换均通过。见 [regression.json](../scripts/perf/results-r13/regression.json)。测试书签使用手机界面实际可见的顶部按钮，未强行点击被移动样式隐藏的丝带。
+- 六组最终A/B内容截图：五组像素完全相同，另组仅5个像素差1/255（1206×2142），在量化容差内。六组上下栏/舞台/丝带/dock的 animation / transition / backdrop 参数相同。样式、motion.js、共用chrome.jsx与main的diff为空，未加快任何动画。截图在本机 release/verification/reader-r13，校验结果为 [verification.json](../scripts/perf/results-r13/verification.json)。这不是实际WKWebView真机验收。
+- 已核对候选源码SHA256（归一化换行）为 90c919f4d31110466e3d5b0fe25f4a8b991369e68fcb73765d274433cc5decaa，与完成最终A/B的版本一致；load、AHEAD、预取代码块及所有取图保护文件无变化。
+- 没有用真实源测取图，因此不据夹具结果推断真实网络/站点问题。剩余大图合成和入口波动仍需后续定位，未越界修改取图链路来掩盖。
+
+### 复跑与收尾
+
+安装依赖后：node scripts/perf/reader-frames.mjs <tag> 3 baseline 跑固定main；node scripts/perf/reader-frames.mjs final-ab 3 ab 跑main/当前版；加第四个参数 memo 可用冻结的仅memo作对照。脚本自行管理5196端口Vite及headless Chrome，try/finally关闭；默认原始输出/截图放在release/verification/reader-r13。node scripts/perf/reader-frames-summary.mjs --archive 会无损归档有效命名的数据并复算表；node scripts/perf/reader-verify.mjs 检查候选哈希、受保护文件、动效与截图。summary中的publication-ab保留的是当时全模式发布试验，复跑当前候选应使用新tag，避免覆盖历史实验。
+
+本轮Vite和测试浏览器已关闭，5196无监听；未停止他人的浏览器或Vite。提交仅限本地 perf/reader-rendering，不推送、不合并、不发版。
+
+完成

@@ -6,7 +6,7 @@
 //   取图：只取当前位置前后几张（条漫按离屏幕的远近、翻页按往后几张），离开缓冲窗口的放掉——一话一两百张全留着手机吃不消；
 //         放掉的图记着宽高比，占位不塌，滚回来再取
 //   进度：翻到哪记到哪（lib：comic:progress），从详情「继续看」、漫画页「最近在看」接着看
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import Icon from '../components/Icon.jsx';
 import { haptic, onBackButton, mobileUI, isIOS, setImmersive } from '../lib/native.js';
@@ -55,6 +55,19 @@ async function preparedPage(url, signal, decode) {
     image.onload = image.onerror = null;
   }
 }
+// Each buffer notification changes only a few entries. Keep untouched image DOM
+// and placeholders out of progress/chrome updates; no download scheduling changes.
+const ComicScrollPage = memo(function ComicScrollPage({ index, entry, ratio, ratios, onRetry }) {
+  return <div className={`cr-page ${entry?.url ? 'is-loaded' : ratio ? 'has-ratio' : ''}`} data-page={index} style={ratio ? { aspectRatio: `1 / ${ratio}` } : undefined}>
+    {entry?.url ? <img src={entry.url} decoding="async" width={entry.width} height={entry.height} alt={`第 ${index + 1} 张`} draggable="false" onLoad={e => { const im = e.currentTarget; if (im.naturalWidth) ratios.current[index] = im.naturalHeight / im.naturalWidth; }} />
+      : entry?.error ? <button className="cr-ph is-error" onClick={e => { e.stopPropagation(); onRetry(index); }}>第 {index + 1} 张没取到（{entry.error}）· 点一下重试</button>
+      : <span className="cr-ph num">{index + 1}</span>}
+  </div>;
+});
+const ComicStrip = memo(function ComicStrip({ images, pages, ratios, onRetry }) {
+  return images.map((_, i) => <ComicScrollPage key={i} index={i} entry={pages[i]} ratio={ratios.current[i]} ratios={ratios} onRetry={onRetry} />);
+});
+
 export default function ComicReader() {
   const { sourceId = '', comicId = '', index = '0' } = useParams();
   const { state } = useLocation();
@@ -65,6 +78,8 @@ export default function ComicReader() {
 
   const [prefs, setPrefsState] = useState(readPrefs);
   const setPrefs = (patch) => setPrefsState(p => { const n = { ...p, ...patch }; try { localStorage.setItem(PREFS, JSON.stringify(n)); } catch {} return n; });
+  const stripMode = useRef(prefs.mode === 'scroll');
+  stripMode.current = prefs.mode === 'scroll';
   const [chrome, setChrome] = useState(true);
   const [panel, setPanel] = useState('');
   const [pinned, setPinned] = useState(false);
@@ -171,6 +186,14 @@ export default function ComicReader() {
   curRef.current = cur;
   useEffect(() => {
     if (!images || loadedKey.current !== `${id}:${at}`) return;
+    // Coalesce ready-image publications at the paint boundary. The buffer still
+    // completes/pumps each download immediately; only strip mounting is batched.
+    // Page mode has few nodes and keeps its original immediate publication.
+    let publishFrame = 0, latestPages;
+    const publish = () => {
+      publishFrame = 0;
+      if (loadedKey.current === `${id}:${at}`) setPages(latestPages);
+    };
     const pool = readerBuffer({ length: images.length, ahead: AHEAD,
       load: async (i, { signal, front }) => {
         const url = await pageURL(sourceId, images[i], { comicId, epId, signal, front });
@@ -179,11 +202,13 @@ export default function ComicReader() {
       },
       change: next => {
         for (const [i, page] of Object.entries(next)) if (page.width) ratios.current[i] = page.height / page.width;
-        setPages(next);
+        if (!stripMode.current) { cancelAnimationFrame(publishFrame); publishFrame = 0; setPages(next); return; }
+        latestPages = next;
+        if (!publishFrame) publishFrame = requestAnimationFrame(publish);
       },
     });
     buffer.current = pool;
-    return () => { pool.destroy(); if (buffer.current === pool) buffer.current = null; };
+    return () => { cancelAnimationFrame(publishFrame); pool.destroy(); if (buffer.current === pool) buffer.current = null; };
   }, [images, sourceId, comicId, epId, id, at]);
 
   const currentReady = !!pages[cur]?.url;
@@ -193,7 +218,7 @@ export default function ComicReader() {
     const pin = !paintedCurrent ? [] : [displayed, ...(spread ? [displayed + 1] : [])];
     if (loadedKey.current === `${id}:${at}`) buffer.current?.window(cur, { pin, reverse: direction.current < 0 });
   }, [cur, images, displayed, displayedURL, spread, id, at]);
-  const again = i => buffer.current?.retry(i);
+  const again = useCallback(i => buffer.current?.retry(i), []);
 
   // Keep the last painted page until all images of the next spread have loaded.
   // Stable image nodes prevent a decoded page being replaced by a blank <img>.
@@ -330,12 +355,6 @@ export default function ComicReader() {
     if (scrollMode) scroller.current?.querySelector(`[data-page="${i}"]`)?.scrollIntoView({ block: 'start' });
   };
 
-  const page = (i) => {
-    const p = pages[i];
-    if (p?.url) return <img src={p.url} decoding="async" width={p.width} height={p.height} alt={`第 ${i + 1} 张`} draggable="false" onLoad={(e) => { const im = e.currentTarget; if (im.naturalWidth) ratios.current[i] = im.naturalHeight / im.naturalWidth; }} />;
-    if (p?.error) return <button className="cr-ph is-error" onClick={(e) => { e.stopPropagation(); again(i); }}>第 {i + 1} 张没取到（{p.error}）· 点一下重试</button>;
-    return <span className="cr-ph num">{i + 1}</span>;
-  };
   const next = chapters[at + 1];
   const staged = new Map(carry.map((p, i) => [p.url, { ...p, i: null, visible: !paintedCurrent, second: carry.length > 1 && i === 1 }]));
   const stagedIndices = new Set([displayed, ...(spread && displayed != null ? [displayed + 1] : []), cur, cur + 1, ...(spread ? [cur + 2] : [])]);
@@ -371,9 +390,7 @@ export default function ComicReader() {
         {!error && !images && !carry.length && <div className="cr-message"><p>正在打开{chapter ? `「${chapter.title}」` : ''}…</p></div>}
         {images && scrollMode && (
           <>
-            {images.map((_, i) => (
-              <div key={i} className={`cr-page ${pages[i]?.url ? 'is-loaded' : ratios.current[i] ? 'has-ratio' : ''}`} data-page={i} style={ratios.current[i] ? { aspectRatio: `1 / ${ratios.current[i]}` } : undefined}>{page(i)}</div>
-            ))}
+            <ComicStrip images={images} pages={pages} ratios={ratios} onRetry={again} />
             <div className="cr-end">
               <p>{chapter?.title} 完</p>
               {next ? <button className="btn btn-gold" onClick={(e) => { e.stopPropagation(); go(at + 1); }}>下一话：{next.title}</button> : <p className="muted">已经是最后一话</p>}

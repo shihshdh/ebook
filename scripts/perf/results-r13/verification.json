@@ -1,0 +1,87 @@
+{
+  "candidateSHA": "90c919f4d31110466e3d5b0fe25f4a8b991369e68fcb73765d274433cc5decaa",
+  "protectedDiffEmpty": true,
+  "loadAndPrefetchBlocksUnchanged": true,
+  "pixels": [
+    {
+      "kind": "strip",
+      "round": 1,
+      "width": 1206,
+      "height": 2142,
+      "differentPixels": 5,
+      "maxChannelDelta": 1
+    },
+    {
+      "kind": "strip",
+      "round": 2,
+      "width": 1206,
+      "height": 2142,
+      "differentPixels": 0,
+      "maxChannelDelta": 0
+    },
+    {
+      "kind": "strip",
+      "round": 3,
+      "width": 1206,
+      "height": 2142,
+      "differentPixels": 0,
+      "maxChannelDelta": 0
+    },
+    {
+      "kind": "page",
+      "round": 1,
+      "width": 1206,
+      "height": 2142,
+      "differentPixels": 0,
+      "maxChannelDelta": 0
+    },
+    {
+      "kind": "page",
+      "round": 2,
+      "width": 1206,
+      "height": 2142,
+      "differentPixels": 0,
+      "maxChannelDelta": 0
+    },
+    {
+      "kind": "page",
+      "round": 3,
+      "width": 1206,
+      "height": 2142,
+      "differentPixels": 0,
+      "maxChannelDelta": 0
+    }
+  ],
+  "motion": [
+    {
+      "kind": "strip",
+      "round": 1,
+      "equal": true
+    },
+    {
+      "kind": "strip",
+      "round": 2,
+      "equal": true
+    },
+    {
+      "kind": "strip",
+      "round": 3,
+      "equal": true
+    },
+    {
+      "kind": "page",
+      "round": 1,
+      "equal": true
+    },
+    {
+      "kind": "page",
+      "round": 2,
+      "equal": true
+    },
+    {
+      "kind": "page",
+      "round": 3,
+      "equal": true
+    }
+  ]
+}

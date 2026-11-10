@@ -17,8 +17,11 @@ const output='release/verification/reader-turns';mkdirSync(output,{recursive:tru
 const browser=await pw[engine].launch({headless:true,executablePath:engine==='webkit'?'C:/Users/ys221/AppData/Local/ms-playwright/webkit-2359/Playwright.exe':'C:/Program Files/Google/Chrome/Application/chrome.exe'});
 const page=await browser.newPage({viewport:{width:402,height:874},deviceScaleFactor:3,isMobile:true,hasTouch:true,userAgent:os==='ios'?'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 Version/18.5 Mobile/15E148 Safari/604.1':'Mozilla/5.0 (Linux; Android 14; wv) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36'});
 const jpg=await sharp('public/covers/featured/1779.webp').resize(1600,2260).jpeg({quality:85}).toBuffer();
-const requests=[],errors=[];let failure=true;
+const requests=[],errors=[],blocked=[];let failure=true;
 page.on('pageerror',e=>errors.push(e.message));
+// No App/catalogue boot and no outbound connections, including font CSS.
+await page.route('**/*',route=>{const u=new URL(route.request().url());if(u.hostname==='127.0.0.1')return route.continue();if(u.hostname==='fonts.loli.net')return route.fulfill({contentType:'text/css',body:''});blocked.push(u.href);return route.abort()});
+await page.route('**/src/main.jsx',route=>route.fulfill({contentType:'application/javascript',body:''}));
 await page.exposeBinding('__fixtureHTTP',async(_,o)=>{
  if(!o.url.startsWith('https://reader.fixture/'))throw Error('fixture blocked '+o.url);
  const [,ep,index]=new URL(o.url).pathname.split('/');const i=Number(index.split('.')[0]);
@@ -34,7 +37,7 @@ await page.addInitScript(os=>{
 },os);
 const report={label,engine,os,viewport:'iPhone 16 Pro: 402x874 @3, safe 62/34',image:{width:1600,height:2260,bytes:jpg.length,networkDelay:350},requests,errors};
 try{
- console.log('Starting',label,engine);await page.goto('http://127.0.0.1:5196');await page.waitForSelector('.hero-title');
+ console.log('Starting',label,engine);await page.goto('http://127.0.0.1:5196');await page.waitForLoadState('networkidle');await page.evaluate(async()=>{await Promise.all(['tokens','base','app','home','accounts','light','mobile'].map(n=>import('/src/styles/'+n+'.css')));document.documentElement.classList.add('platform-capacitor','ui-mobile','platform-ios')});
  const code=`class ReaderFixture extends ComicSource{name='翻页测试源';key='komga';version='1';comic={loadInfo:async()=>new ComicDetails({title:'翻页测试漫画',chapters:new Map(Array.from({length:40},(_,i)=>[String(i+1),'第'+(i+1)+'话']))}),loadEp:async(c,ep)=>{await new Promise(r=>setTimeout(r,160));return {images:Array.from({length:24},(_,i)=>'https://reader.fixture/'+ep+'/'+i+'.jpg')}}}}`;
  await page.evaluate(async({code,runtime})=>{
   const {idbSet}=await import('/src/lib/idb.js');await idbSet('kv','comic:sources',[{id:'turn:fixture',repo:'turn',key:'komga',name:'翻页测试源',className:'ReaderFixture',enabled:true,code}]);await idbSet('kv','comic:defaults',999);await idbSet('kv','comic:runtime:turn',{code:runtime});await idbSet('kv','comic:progress',[]);
@@ -66,9 +69,19 @@ try{
   turns.push(Date.now()-t);await page.waitForTimeout(140);
  }
  report.turns=turns;console.log('Ten turns',turns);
+ if(label!=='baseline'){
+   await page.locator('#verification .rd-top [aria-label="书签"]').click();await page.waitForFunction(()=>document.querySelector('#verification .rd-ribbon')?.getAttribute('aria-pressed')==='true');
+   const marks=await page.evaluate(async()=>{const {listBookmarks}=await import('/src/lib/shelf.js');return listBookmarks('comic:turn:fixture:book')});assert(marks.some(m=>m.ref==='0:10'));report.bookmark={paintedPage:10,saved:true};
+   await page.locator('#verification .rd-top [aria-label="书签"]').click();
+ }
+
  // A slow target must retain the previous painted image; then catch up to newest input.
  await page.keyboard.press('ArrowRight');await page.keyboard.press('ArrowRight');await page.waitForTimeout(50);
  report.slowTarget=await page.evaluate(()=>({visible:[...document.querySelectorAll('#verification .cr-stage img')].filter(i=>i.complete&&i.naturalWidth&&getComputedStyle(i.closest('.cr-frame')||i).visibility!=='hidden').map(i=>i.alt),status:document.querySelector('#verification [role=status]')?.textContent}));
+ if(label!=='baseline'){
+  const saved=await page.evaluate(async()=>{const {getProgress}=await import('/src/comic/library.js');return getProgress('turn:fixture','book')});
+  const visible=report.slowTarget.visible.map(s=>Number(/第 (\d+) 张/.exec(s)?.[1])-1);assert(visible.includes(saved.page),'progress must follow painted page');report.pendingProgress={page:saved.page,visible};
+ }
  await page.waitForTimeout(1700);
  const frames=await page.evaluate(()=>{__record=false;return __black});report.blackFrames=frames.filter(f=>f.blank).length;report.sampledFrames=frames.length;
  report.prefetchedIndices=[...new Set(requests.filter(r=>r.ep==='1').map(r=>r.i))];
@@ -100,6 +113,11 @@ try{
 
  }
 
+ if(label!=='baseline'){
+  await page.keyboard.press('t');await page.locator('#verification .panel-toc li').nth(6).locator('button').click();
+  await page.waitForFunction(()=>document.querySelector('#verification .rd-title small')?.textContent==='第7话'&&document.querySelector('#verification .cr-frame.is-visible [data-image="0"]')?.naturalWidth>0);
+  await page.waitForFunction(async()=>{const {getProgress}=await import('/src/comic/library.js');const p=await getProgress('turn:fixture','book');return p?.index===6&&p.page===0});report.directoryJump={chapter:7,progressSaved:true};
+ }
  await page.screenshot({path:`${output}/${label}-${suffix}-reader.png`});
  if(label!=='baseline'){
   await page.evaluate(()=>renderFixture('tabs'));await page.waitForTimeout(100);
@@ -110,6 +128,13 @@ try{
   await page.locator('#verification [data-page="0"]').evaluate(e=>e.scrollIntoView({block:'start'}));
   await page.waitForFunction(()=>document.querySelector('#verification [data-page="0"] img')?.naturalWidth>0);
   report.scroll={forward:true,back:true};
+  // Switch on the same mounted reader/buffer, not just a fresh preference load.
+  await page.keyboard.press('t');await page.locator('#verification .rd-dock [data-seg]').filter({hasText:'阅读方式'}).click();
+  await page.locator('#verification .panel-mode .liquid-tabs').first().getByRole('tab',{name:'左右翻页',exact:true}).click();await page.locator('#verification [aria-label="关闭面板"]').click();
+  await page.waitForFunction(()=>[...document.querySelectorAll('#verification .cr-frame.is-visible img')].some(i=>i.complete&&i.naturalWidth));
+  await page.locator('#verification .rd-dock [data-seg]').filter({hasText:'阅读方式'}).click();
+  await page.locator('#verification .panel-mode .liquid-tabs').first().getByRole('tab',{name:'上下条漫',exact:true}).click();await page.locator('#verification [aria-label="关闭面板"]').click();
+  await page.waitForFunction(()=>document.querySelector('#verification [data-page="0"] img')?.naturalWidth>0);report.modeSwitch={sameMountedBuffer:true,page:true,scroll:true};
   await page.evaluate(()=>renderFixture('tabs'));await page.waitForTimeout(100);await page.setViewportSize({width:1200,height:800});
   await page.evaluate(async()=>{localStorage.setItem('librarium.comic.reader',JSON.stringify({mode:'page',spread:true,rtl:true}));const{idbSet}=await import('/src/lib/idb.js');await idbSet('kv','comic:progress',[]);renderFixture('reader');});
   await page.waitForFunction(()=>document.querySelectorAll('#verification .cr-frame.is-visible img').length===2&&[...document.querySelectorAll('#verification .cr-frame.is-visible img')].every(i=>i.complete&&i.naturalWidth>0));
@@ -145,6 +170,6 @@ try{
  report.glassInteractions={cancelledDrag:true,rapidSwitch:true,missingFinishedCallback:true,keyboard:true,reducedMotion:true,dark:true};
 
  if(label!=='baseline'){assert.equal(report.blackFrames,0);assert(report.slowTarget.visible.length>0);assert(report.maxResidentURLs<=10);}
- assert.equal(errors.length,0,errors.join('\n'));
+ assert.equal(errors.length,0,errors.join('\n'));assert.equal(blocked.length,0,blocked.join('\n'));report.blocked=blocked;
  console.log(JSON.stringify({...report,requests:requests.length,prefetchedIndices:report.prefetchedIndices.length},null,2));
 }finally{writeFileSync(`${output}/${label}-${suffix}.json`,JSON.stringify(report,null,2));await browser.close();if(label==='baseline')unlinkSync(baseline);}
