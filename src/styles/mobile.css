@@ -329,25 +329,6 @@
   background: linear-gradient(180deg, color-mix(in srgb, var(--sys-bg) 88%, transparent), color-mix(in srgb, var(--sys-bg) 0%, transparent));
   -webkit-mask-image: linear-gradient(180deg, #000 50%, transparent); mask-image: linear-gradient(180deg, #000 50%, transparent);
 }
-/* 页首直透全屏玻璃，滚动后柔化图标背后的内容。横屏无顶部安全区时不占高度。 */
-.platform-ios .ios-edge-top {
-  height: calc(var(--safe-t) + min(20px, var(--safe-t)));
-  opacity: 0;
-  background: rgba(212, 228, 250, .6);
-  -webkit-backdrop-filter: var(--lg-filter); backdrop-filter: var(--lg-filter);
-  --edge-mask: linear-gradient(#000 max(0px, calc(var(--safe-t) - 16px)), transparent);
-  -webkit-mask-image: var(--edge-mask); mask-image: var(--edge-mask);
-}
-.platform-ios[data-theme="dark"] .ios-edge-top { background: rgba(12, 28, 49, .64); }
-.platform-ios .ios-edge-top[data-scrolled] { opacity: 1; }
-@media (prefers-reduced-motion: no-preference) {
-  .platform-ios .ios-edge-top { transition: opacity 180ms ease-out; }
-}
-.platform-ios:is(.a11y-solid, .a11y-contrast) .ios-edge-top {
-  height: var(--safe-t); opacity: 1; background: var(--sys-bg);
-  -webkit-backdrop-filter: none; backdrop-filter: none;
-  -webkit-mask-image: none; mask-image: none;
-}
 .ios-edge-bottom {
   bottom: 0; height: calc(var(--chrome-b) + 18px); -webkit-backdrop-filter: none; backdrop-filter: none;
   background: linear-gradient(0deg, color-mix(in srgb, var(--sys-bg) 72%, transparent), color-mix(in srgb, var(--sys-bg) 0%, transparent));

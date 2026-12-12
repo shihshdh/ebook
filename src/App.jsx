@@ -63,23 +63,6 @@ const Pages = memo(function Pages({ location }) {
   );
 }, (a, b) => sameLocation(a.location, b.location));
 
-// iOS 在页首直接露出玻璃背景。只在滚离或回到页首时更新遮罩，避免滚动触发 React 渲染。
-function MobileEdges() {
-  const top = useRef(null);
-  useLayoutEffect(() => {
-    if (!isIOS) return;
-    const edge = top.current;
-    function sync() { edge.toggleAttribute('data-scrolled', window.scrollY > 0); }
-    sync();
-    window.addEventListener('scroll', sync, { passive: true });
-    return () => window.removeEventListener('scroll', sync);
-  }, []);
-  return <>
-    <div ref={top} className="ios-edge ios-edge-top" aria-hidden="true" />
-    <div className="ios-edge ios-edge-bottom" aria-hidden="true" />
-  </>;
-}
-
 function Shell() {
   const location = useLocation();
   const { pathname } = location;
@@ -261,8 +244,11 @@ function Shell() {
 
   return (
     <>
-      {/* 手机：状态栏、底栏下面的滚动边缘（内容滚过去时渐隐 + 轻模糊，见 mobile.css） */}
-      {mobileUI && !reading && <MobileEdges />}
+      {/* iOS 的背景和书封滚动到系统图标下方，顶部安全区只给首屏内容留间距。 */}
+      {mobileUI && !reading && <>
+        {!isIOS && <div className="ios-edge ios-edge-top" aria-hidden="true" />}
+        <div className="ios-edge ios-edge-bottom" aria-hidden="true" />
+      </>}
       {!reading && !splash && <LibraryGlass />}
       <NavBar hidden={reading || splash} />
       {!isIOS && !reading && <div className="status-veil" aria-hidden="true" />}
