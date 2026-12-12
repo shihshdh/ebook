@@ -37,7 +37,7 @@ npm run dev        # http://localhost:5180
 
 ## iPhone
 
-iOS 工程在 `ios/App`，最低 iOS 15。原生插件 `EbookNative.swift` 负责：文件打开和导出到系统「文件」、独立网页下载窗口、状态栏和沉浸模式、预热的触感发生器（`haptic` / `prepareHaptics`），以及上报系统的「降低透明度」「增强对比度」。iPhone 不走应用内更新，用 SideStore 覆盖安装新版 IPA。
+iOS 工程在 `ios/App`，最低 iOS 15。原生插件 `EbookNative.swift` 负责：文件打开和导出到系统「文件」、独立网页下载窗口、状态栏和沉浸模式、预热的触感发生器（`haptic` / `prepareHaptics`），以及上报系统的「降低透明度」「增强对比度」。iPhone 在应用内下载并校验 IPA，导出到「文件」，再用 SideStore 签名覆盖安装。
 
 ### 构建（不需要 Mac）
 
@@ -65,12 +65,14 @@ iOS 工程在 `ios/App`，最低 iOS 15。原生插件 `EbookNative.swift` 负�
 
 ## 发版
 
-客户端启动 8 秒后读 main 上的 `latest.json`，发现新版本就提示；下载走 `releases/download/v<版本>/<文件名>`（经国内加速代理），下完核对 SHA-256。所以 tag 名、文件名必须和 `latest.json` 对得上，而且**要先传好 Release 附件，再推清单**——清单先上去的话，这期间点更新会 404。
+客户端开屏结束后、恢复前台及重新联网时检查正式版，使用中每 15 分钟复查。阅读时延后显示。应用内同时读取 GitHub 最新正式 Release 和 main 的 `latest.json`，仅接受匹配本平台的文件名和 SHA-256。同版摘要冲突会停止安装。**先传好 Release 附件，再推清单**。运行 `node release.mjs --manifest` 会核对上传状态和 GitHub 摘要，通过后提交并推送清单。
 
-### 两端一起发（Windows + 安卓）
+「新版系统通知」需用户开启。安卓 JobScheduler 与 Windows 用户任务约每小时检查，iPhone 通过 BGAppRefreshTask 读取正式清单，具体时间由系统决定。没有常驻服务，也不自动安装。离线回归可运行 `node --test scripts/release-assets-test.mjs scripts/android-update-test.mjs scripts/ios-platform-test.mjs` 和 `node scripts/perf/update-check.mjs`。
+
+### 三端一起发
 
 1. 写好更新说明 `docs/RELEASE_<版本>.md`：第一行「# 标题」是 Release 的标题，下一行「> 一句话」会写进 `latest.json`，其余是正文。
-2. 在 main 上、工作区干净、和 GitHub 上的 main 一致时，双击 `发版.bat`。它会：
+2. 将同一提交构建的未签名 IPA 放进 `release/`。在 main 上、工作区干净、和 GitHub 上的 main 一致时，双击 `发版.bat`。它会：
    - 先检查代码状态；
    - 打 Windows 和安卓两个包；
    - 运行 `node release.mjs`，建 GitHub Release、上传附件；
@@ -84,7 +86,7 @@ iOS 工程在 `ios/App`，最低 iOS 15。原生插件 `EbookNative.swift` 负�
 
 ### 附上 iPhone 版
 
-iPhone 不读 `latest.json`。在 Actions 里找到这个版本号提交对应的 iOS 构建，下载附件 `EBOOK-iOS-unsigned`，核对 SHA-256，把 IPA 和 `.sha256` 一起传到同一个 Release，再改 README 里的 IPA 链接。
+iPhone 的后台提醒依赖 `latest.json` 的 `ios` 字段，需包含 `file`、`sha256` 和 `unsigned: true`。在 Actions 里找到这个版本号提交对应的 iOS 构建，下载附件 `EBOOK-iOS-unsigned`，核对 SHA-256，把 IPA 和 `.sha256` 一起传到同一个 Release，再改 README 里的 IPA 链接。
 
 开发中的测试包，发成预发布版 `v<版本>-ios.N`。
 

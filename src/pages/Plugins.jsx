@@ -15,7 +15,8 @@ import { useSources } from '../lib/legado.js';
 import { PLUGINS, enabledPlugins, setPluginEnabled } from '../plugins/registry.js';
 import { loadLibrary, useLibrary } from '../lib/library.js';
 import { useShelf } from '../lib/useShelf.js';
-import { platform, mobileOS, supportsPackageUpdate } from '../lib/native.js';
+import { platform, mobileOS } from '../lib/native.js';
+import { releaseAlerts } from '../lib/releaseAlerts.js';
 import { useUIActions } from '../lib/ui.jsx';
 import { useThemePref } from '../lib/theme.js';
 
@@ -30,10 +31,37 @@ function CheckUpdate() {
       const u = await checkUpdate({ force: true });
       if (u) window.dispatchEvent(new CustomEvent('librarium:update', { detail: u }));
       else toast('已经是最新版', { tone: 'ok' });
-    } catch { toast('没查到，换个网络再试', { tone: 'error' }); }
+    } catch (e) { toast(e.message || '暂时无法检查新版', { tone: 'error' }); }
     setBusy(false);
   };
   return <button className="btn btn-ghost sm check-update" disabled={busy} onClick={run}>{busy ? '检查中…' : '检查更新'}</button>;
+}
+
+function AlertSetting() {
+  const [enabled, setEnabled] = useState(false);
+  const [pending, setPending] = useState(true);
+  const { toast } = useUIActions();
+  useEffect(() => {
+    let gone = false;
+    releaseAlerts().then(value => { if (!gone) setEnabled(value); })
+      .catch(() => {}).finally(() => { if (!gone) setPending(false); });
+    return () => { gone = true; };
+  }, []);
+  const toggle = async () => {
+    setPending(true);
+    try {
+      const value = await releaseAlerts(!enabled);
+      setEnabled(value);
+      if (!enabled && !value) toast('请在系统设置中允许 EBOOK 发送通知');
+    } catch (e) { toast(e?.message || String(e), { tone: 'error' }); }
+    finally { setPending(false); }
+  };
+  return <div className="span-all upd-preference">
+    <dt id="alerts-title">新版系统通知</dt>
+    <dd>关闭应用后由系统定期检查，仅提醒，不自动下载。{mobileOS === 'ios' && '请开启后台 App 刷新。'}</dd>
+    <dd><button role="switch" className={'switch' + (enabled ? ' on' : '')} aria-labelledby="alerts-title"
+      aria-checked={enabled} disabled={pending} onClick={toggle}><i /></button></dd>
+  </div>;
 }
 
 const fmtTime = (t) => t ? new Date(t).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
@@ -142,7 +170,8 @@ export default function Plugins() {
         <dl className="plugin-facts about">
           <div><dt>运行环境</dt><dd>{{ web: '网页', tauri: 'Windows 客户端', capacitor: mobileOS === 'ios' ? 'iOS 客户端' : 'Android 客户端' }[platform]}</dd></div>
           <div><dt>书架</dt><dd className="num">{items.length} 本（存在本机）</dd></div>
-          <div><dt>版本</dt><dd className="num">EBOOK {__APP_VERSION__}{supportsPackageUpdate && <CheckUpdate />}{mobileOS === 'ios' && <span> · 通过 SideStore 导入新版更新</span>}</dd></div>
+          <div className="upd-version"><dt>版本</dt><dd className="num">EBOOK {__APP_VERSION__}{platform !== 'web' && <CheckUpdate />}</dd></div>
+          {platform !== 'web' && <AlertSetting />}
         </dl>
       </section>
     </div>

@@ -13,6 +13,11 @@ use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_window_state::StateFlags;
 use url::Url;
 
+#[cfg(windows)]
+mod update;
+#[cfg(windows)]
+mod alerts;
+
 /// 留在窗口里的地址：打包进来的本地页面、页面内生成的 blob/data。其余（蓝奏云、GitHub 等外链）交给系统浏览器。
 fn stays_inside(url: &Url) -> bool {
     match url.scheme() {
@@ -311,6 +316,8 @@ fn guard_frozen_instance(id: &str) {
 
 fn main() {
     #[cfg(windows)]
+    if alerts::handle_args() { return; }
+    #[cfg(windows)]
     guard_frozen_instance("app.librarium.reader");
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -330,7 +337,13 @@ fn main() {
         )
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![recent_downloads, read_download, open_lanzou, open_web, take_lanzou_file, save_export])
+        .invoke_handler(tauri::generate_handler![
+            recent_downloads, read_download, open_lanzou, open_web, take_lanzou_file, save_export,
+            #[cfg(windows)]
+            update::install_update,
+            #[cfg(windows)]
+            alerts::release_alerts,
+        ])
         .setup(|app| {
             let nav_handle = app.handle().clone();
             let popup_handle = app.handle().clone();

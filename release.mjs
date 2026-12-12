@@ -1,6 +1,6 @@
 // 发版第二步（第一步是 发版.bat 打三端包）：把 release/ 里的三端包传上 GitHub Release，再改 latest.json 和 README 的下载链接、推到 main。
 //
-// 顺序有讲究：先建 Release、传好附件，再推 latest.json。客户端启动 8 秒后读 main 上的 latest.json，
+// 顺序有讲究：先建 Release、传好附件，再推 latest.json。客户端会核对 GitHub 正式 Release 和 main 上的 latest.json，
 // 版本更新就提示下载 releases/download/v<版本>/<文件名>——清单先上去、附件还没传完的话，这期间点更新会 404。
 //
 // 用法：node release.mjs --check      只查代码状态（发版.bat 打包前先跑这个，免得白打）
@@ -9,6 +9,7 @@
 // 更新说明：docs/RELEASE_<版本>.md。第一行「# 标题」是 Release 的标题，下一行「> 一句话」写进 latest.json，其余是正文；
 // 正文后面自动补三个文件的 SHA-256。
 import { createHash } from 'node:crypto';
+import { verifyRelease } from './scripts/release-assets.mjs';
 import { createReadStream, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 
@@ -66,22 +67,30 @@ if (!manifestOnly) {
   if (!hasGh) fail(`没装 GitHub CLI（gh）。可以装上再来（winget install GitHub.cli，然后 gh auth login），
   或者在网页上手动建：https://github.com/${REPO}/releases/new
     Tag：${TAG}（目标 main）  标题：${title}
-    正文：release/RELEASE_BODY.md（已经写好）  附件：release/${EXE}、release/${APK}
+    正文：release/RELEASE_BODY.md（已经写好）  附件：release/${EXE}、release/${APK}、release/${IPA}
   建好以后跑 node release.mjs --manifest 推清单`);
   let exists = false;
   try { run('gh', ['release', 'view', TAG, '--repo', REPO], { quiet: true }); exists = true; } catch {}
-  if (exists) fail(`GitHub 上已经有 ${TAG} 了。要重传附件：gh release upload ${TAG} release/${EXE} release/${APK} --clobber --repo ${REPO}，再跑 node release.mjs --manifest`);
+  if (exists) fail(`GitHub 上已经有 ${TAG} 了。要重传附件：gh release upload ${TAG} release/${EXE} release/${APK} release/${IPA} --clobber --repo ${REPO}，再跑 node release.mjs --manifest`);
   console.log(`\n建 Release ${TAG}，上传三个文件（几十 MB，要一会儿）…`);
   run('gh', ['release', 'create', TAG, `release/${EXE}`, `release/${APK}`, `release/${IPA}`, '--repo', REPO, '--target', 'main', '--title', title, '--notes-file', 'release/RELEASE_BODY.md'], { stdio: 'inherit' });
 }
 
-// 5. 核对 Release 上的附件确实在，再推清单
-if (hasGh) {
-  let assets = [];
-  try { assets = JSON.parse(run('gh', ['release', 'view', TAG, '--repo', REPO, '--json', 'assets'], { quiet: true })).assets.map(a => a.name); }
-  catch { fail(`GitHub 上找不到 Release ${TAG}：先建好、传好三个文件，再跑 node release.mjs --manifest`); }
-  for (const f of [EXE, APK, IPA]) if (!assets.includes(f)) fail(`Release ${TAG} 上没有 ${f}：先传上去，再跑 node release.mjs --manifest`);
-} else console.log('（没装 gh，没法核对 Release 上的附件，按已经传好了处理）');
+// 5. 发布前逐个核对 GitHub 返回的 SHA-256，避免通知指向缺失或损坏的包。
+try {
+  const endpoint = 'repos/' + REPO + '/releases/tags/' + TAG;
+  let release;
+  if (hasGh) {
+    release = JSON.parse(run('gh', ['api', endpoint], { quiet: true }));
+  } else {
+    const response = await fetch('https://api.github.com/' + endpoint, { signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error('GitHub HTTP ' + response.status);
+    release = await response.json();
+  }
+  verifyRelease(release, TAG, sums);
+} catch (e) {
+  fail('无法核实正式版安装包，请核对后运行 node release.mjs --manifest。' + e.message);
+}
 const manifest = { version: VER, notes: oneLine, windows: { file: EXE, sha256: sums[EXE] }, android: { file: APK, sha256: sums[APK] }, ios: { file: IPA, sha256: sums[IPA], unsigned: true } };
 writeFileSync('latest.json', JSON.stringify(manifest, null, 2) + '\n');
 const readme = readFileSync('README.md', 'utf8');
@@ -94,4 +103,4 @@ writeFileSync('README.md', nextReadme);
 run('git', ['add', 'latest.json', 'README.md']);
 run('git', ['commit', '-q', '-m', `发布 EBOOK ${VER}：更新下载链接与安装包校验`]);
 run('git', ['push', 'origin', 'main'], { stdio: 'inherit' });
-console.log(`\n✓ 发好了：https://github.com/${REPO}/releases/tag/${TAG}\n  客户端下次启动 8 秒后会提示更新到 ${VER}`);
+console.log(`\n✓ 发好了：https://github.com/${REPO}/releases/tag/${TAG}\n  新版清单已发布。客户端下次检查时将提示更新到 ${VER}`);

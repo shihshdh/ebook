@@ -428,14 +428,24 @@ const b64 = (bytes) => {
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
   return btoa(s);
 };
-/** 安卓：把下好的新版 APK 交给系统安装器（分块传给原生，存在应用缓存里） */
-export async function installApk(name, bytes) {
+// APK 只在 Android 私有目录内流式下载，桥上只传进度和安装状态。
+export async function downloadAndroidUpdate(options, onProgress, signal) {
   if (mobileOS !== 'android') throw new Error('此平台不支持安装 APK');
-  const { plugin: p } = await nativePlugin();
-  const { token } = await p.beginSave({ name });
-  const CHUNK = 3 * 1024 * 1024;
-  for (let i = 0; i < bytes.length; i += CHUNK) await p.appendSave({ token, data: b64(bytes.subarray(i, i + CHUNK)) });
-  await p.installApk({ token });
+  signal?.throwIfAborted();
+  const { plugin } = await nativePlugin();
+  const requestId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+  const listener = await plugin.addListener('updateProgress', event => {
+    if (event.requestId === requestId && !signal?.aborted) onProgress(event);
+  });
+  const cancel = () => plugin.cancelUpdate({ requestId }).catch(() => {});
+  try {
+    signal?.throwIfAborted();
+    signal?.addEventListener('abort', cancel, { once: true });
+    return await plugin.downloadUpdate({ ...options, requestId });
+  } finally {
+    signal?.removeEventListener('abort', cancel);
+    await listener.remove().catch(() => {});
+  }
 }
 
 /**

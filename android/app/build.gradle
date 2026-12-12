@@ -56,6 +56,7 @@ dependencies {
     implementation "androidx.webkit:webkit:$androidxWebkitVersion"   // 蓝奏云下载页往所有 frame 注入脚本
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"
+    testImplementation 'org.json:json:20231013'
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
     implementation project(':capacitor-cordova-android-plugins')

@@ -640,30 +640,75 @@ html:has(.shelf-managebar) .toasts { bottom: calc(92px + var(--safe-b)); }
   /* 试过手机上去掉页面里玻璃面板的 backdrop-filter：反而更卡——没了独立图层，面板里一点变化（封面加载、高光）就连着整页重画。保留 */
 }
 
-/* ---------- 有新版本：首页弹出的卡片 ---------- */
-.upd-layer { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: 20px; }
-.upd-scrim { position: absolute; inset: 0; background: rgba(4, 5, 6, .42); animation: upd-fade .3s var(--ease) backwards; }
-.upd-card {
-  position: relative; width: min(100%, 420px); padding: 26px 26px 20px; border-radius: 26px; text-align: left;
-  box-shadow: 0 40px 90px -30px rgba(0, 0, 0, .7); animation: upd-in .55s var(--ease) backwards;
+/* 新版提示不抢输入焦点，点击后才进入更新对话框。 */
+.upd-notice {
+  position: fixed; z-index: 65; bottom: max(24px, var(--safe-b)); left: 50%; translate: -50% 0;
+  width: max-content; max-width: calc(100vw - 28px); display: flex; align-items: center; border-radius: 32px;
+  box-shadow: var(--card-raised); color: var(--ink); animation: upd-in .55s var(--ease) backwards;
 }
-.upd-card .eyebrow { margin: 0 0 10px; }
-.upd-card h2 { margin: 0; font-size: 30px; font-weight: 600; letter-spacing: .01em; }
-.upd-ver { margin: 6px 0 0; font-size: 12.5px; }
-.upd-notes { margin: 16px 0 0; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.7; color: var(--ink2); }
-.upd-actions { display: flex; gap: 10px; margin-top: 20px; }
-.upd-actions .btn { flex: 1; justify-content: center; }
-.upd-bar { flex: 1; height: 40px; display: flex; align-items: center; gap: 12px; }
-.upd-track { display: block; flex: 1; height: 4px; border-radius: 4px; background: var(--line); overflow: hidden; }
-.upd-track i { display: block; height: 100%; background: var(--gold); transform-origin: left; transform: scaleX(var(--p, 0)); transition: transform .25s linear; }
-.upd-foot { margin: 14px 0 0; font-size: 11.5px; }
-.upd-foot a { color: var(--gold); text-decoration: underline; text-underline-offset: 2px; }
+.upd-notice button { border: 0; background: transparent; min-height: 48px; padding: 6px 9px; display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 550;
+  transition: opacity .22s ease, scale .38s var(--ease-back); }
+.upd-notice button:active { scale: .97; opacity: .72; }
+.upd-notice .upd-dismiss { min-width: 44px; justify-content: center; color: var(--ink2); }
+.upd-view { color: var(--accent); white-space: nowrap; }
+.upd-badge { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%;
+  color: var(--accent); background: var(--card-fill); box-shadow: var(--card-small); }
+.upd-visible { overflow: hidden; }
+.upd-layer {
+  position: fixed; inset: 0; z-index: 300; margin: 0; border: 0; color: var(--ink); font-family: var(--sans);
+  width: 100%; height: 100%; max-height: none; max-width: none; padding: max(16px, var(--safe-t)) 16px max(16px, var(--safe-b));
+  background: rgb(6 16 32 / .36); animation: upd-fade .3s var(--ease) backwards;
+}
+.upd-layer[open] { display: grid; place-items: center; }
+.upd-layer::backdrop { background: transparent; }
+.upd-card {
+  position: relative; width: min(100%, 400px); padding: 24px; border-radius: 28px; text-align: left;
+  min-width: 0; max-height: 100%; overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere;
+  animation: upd-in .55s var(--ease) backwards;
+}
+.upd-card header { display: flex; align-items: center; gap: 14px; }
+.upd-card .upd-badge { width: 48px; height: 48px; }
+.upd-card h2 { margin: 0; font: 650 22px/1.25 var(--sans); letter-spacing: -.02em; }
+.upd-ver { margin: 3px 0 0; font-size: 13px; }
+.upd-notes { margin: 18px 0 0; padding-top: 14px; border-top: 1px solid var(--line); font-size: 15px; line-height: 1.6; }
+.upd-actions { display: flex; gap: 10px; margin-top: 20px; animation: upd-fade .3s var(--ease); }
+.upd-actions .btn { flex: 1; justify-content: center; min-height: 44px; padding-inline: 10px; }
+.upd-bar { flex: 1; min-height: 44px; display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.upd-track { display: block; flex: 1; height: 5px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.upd-track i { display: block; height: 100%; background: var(--accent); transform-origin: left; transform: scaleX(var(--p, 0)); transition: transform .25s linear; }
+.upd-track:not([aria-valuenow]) i { width: 42%; transform: none; border-radius: inherit; animation: upd-wait 1.4s ease-in-out infinite alternate; }
+.upd-foot, .upd-error { margin: 12px 0 0; font-size: 14px; line-height: 1.55; color: var(--ink2); animation: upd-fade .3s var(--ease); }
+.upd-error { color: var(--ink); }
 .upd-bar .upd-cancel { flex: none; }
+.plugin-facts .upd-preference { display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; padding-block: 14px; }
+.plugin-facts .upd-preference dt { font: 550 15px/1.45 var(--sans); color: var(--ink); }
+.plugin-facts .upd-preference dd:first-of-type { font-size: 13px; color: var(--ink2); line-height: 1.5; }
+.plugin-facts .upd-preference dd:last-child { grid-area: 1 / 2 / 3; }
+.plugin-facts .upd-preference .switch.on { background: var(--accent); }
+.plugin-facts .upd-preference .switch.on i { background: white; }
 @keyframes upd-fade { from { opacity: 0; } }
 @keyframes upd-in { from { opacity: 0; transform: translate3d(0, 18px, 0) scale(.97); } }
-@media (max-width: 760px) { .upd-layer { padding-bottom: calc(var(--tab-h) + 20px + var(--safe-b)); } }
-@media (prefers-reduced-motion: reduce) { .upd-scrim, .upd-card { animation: none; } }
-.check-update { margin-left: 10px; vertical-align: middle; }
+@keyframes upd-wait { from { transform: translateX(0); } to { transform: translateX(138%); } }
+@media (max-width: 760px) {
+  .upd-notice { bottom: calc(var(--tab-h) + 20px + var(--safe-b)); width: max-content; }
+  .upd-card { padding: 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .upd-notice, .upd-layer, .upd-card, .upd-actions, .upd-foot, .upd-error, .upd-track:not([aria-valuenow]) i { animation: none; }
+  .upd-track i, .upd-notice button { transition: none; }
+}
+.upd-version dd { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; }
+.plugin-facts .upd-version .check-update { min-height: 44px; padding-inline: 10px; }
+@media (max-width: 760px) { .plugin-facts .upd-version { grid-column: 1 / -1; } }
+:root:not(.a11y-solid, .a11y-contrast) :is(.upd-notice, .upd-card).glass-dense {
+  background: linear-gradient(135deg, var(--rim-lo), transparent 35%), var(--lg-dense, var(--glass-dense));
+  -webkit-backdrop-filter: blur(26px) saturate(1.5); backdrop-filter: blur(26px) saturate(1.5);
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  :root:not(.a11y-solid, .a11y-contrast) :is(.upd-notice, .upd-card).glass-dense {
+    background: var(--sys-elevated, var(--bg)); -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+}
 
 /* ---------- 屏幕外的先不排、不画 ----------
    content-visibility: auto：离视口远的卡片 / 行先跳过排版和绘制，滚到附近才做。

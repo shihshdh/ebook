@@ -38,6 +38,7 @@ class EbookViewController: CAPBridgeViewController {
             forMainFrameOnly: true
         ))
         bridge?.registerPluginInstance(EbookNative())
+        bridge?.registerPluginInstance(ReleaseAlerts())
         webView.scrollView.alwaysBounceHorizontal = false
         webView.scrollView.keyboardDismissMode = .interactive
         #if DEBUG

@@ -1,10 +1,14 @@
 package app.librarium.reader;
 
 import android.app.Activity;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.util.Base64;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
@@ -20,8 +24,16 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Executor;
+import javax.net.ssl.HttpsURLConnection;
+import com.getcapacitor.JSArray;
 import android.view.Window;
 import androidx.core.content.FileProvider;
 import androidx.core.view.WindowCompat;
@@ -42,7 +54,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
  *   openLanzou({url,pwd,title})  打开蓝奏云下载页（WebActivity）：提取码自动填，下完的文件同样经 consumeFile 交给前端
  *   openWeb({url,title})  订阅源的网页（WebActivity 网页模式），下到的书同样经 consumeFile 进书架
  *   beginSave / appendSave / endSave   账户导出：分块写临时文件，最后放进「下载/EBOOK」（大文件不经一整串 base64）
- *   installApk({token})   检查更新：beginSave/appendSave 写好的新版 APK 交给系统安装器（签名不同的包系统会拒装）
+ *   downloadUpdate / cancelUpdate   下载并核验新版 APK，最终由系统询问用户是否安装
  *   haptic({kind})        触感：selection / light / soft / rigid / medium / heavy / success / warning / error，
  *                         用系统定义的语义触感（View.performHapticFeedback），跟随系统「触摸反馈」开关
  * 安全区不在这里：MainActivity 监听 WindowInsets，直接把像素值写进 CSS 变量。
@@ -236,30 +248,128 @@ public class EbookNative extends Plugin {
         }).start();
     }
 
+    // 串行访问私有目录。取消后即使网络线程尚未返回，也不能再打开安装界面。
+    private static final Executor updates = Executors.newSingleThreadExecutor();
+    private volatile UpdateDownload update;
+    private PluginCall pendingUpdate;
+
     @PluginMethod
-    public void installApk(PluginCall call) {
-        File tmp = saves.remove(call.getString("token", ""));
-        if (tmp == null) { call.reject("安装包已失效"); return; }
+    public synchronized void downloadUpdate(PluginCall call) {
+        if (update != null) { call.reject("已有更新正在下载"); return; }
+        UpdateDownload job;
         try {
-            File dir = new File(getContext().getCacheDir(), "update");
-            //noinspection ResultOfMethodCallIgnored
-            dir.mkdirs();
-            File apk = new File(dir, "EBOOK-update.apk");
-            //noinspection ResultOfMethodCallIgnored
-            apk.delete();
-            if (!tmp.renameTo(apk)) {
-                try (InputStream in = new FileInputStream(tmp); OutputStream out = new FileOutputStream(apk)) { copy(in, out); }
-                //noinspection ResultOfMethodCallIgnored
-                tmp.delete();
+            JSArray data = call.getArray("urls");
+            if (data == null || data.length() > 5) throw new UpdateDownload.Invalid("安装包地址无效");
+            List<String> urls = new ArrayList<>();
+            for (int i = 0; i < data.length(); i++) urls.add(data.optString(i));
+            job = new UpdateDownload(call.getString("requestId"), call.getString("version"), call.getString("sha256"), urls);
+        } catch (UpdateDownload.Invalid e) {
+            call.reject(e.getMessage());
+            return;
+        }
+        update = job;
+        pendingUpdate = call;
+        updates.execute(() -> {
+            try {
+                File dir = new File(getContext().getCacheDir(), "update");
+                File apk = job.prepare(dir, (phase, loaded, total) -> report(job, phase, loaded, total),
+                    file -> verifyApk(file, job.version), url -> (HttpsURLConnection) url.openConnection());
+                getActivity().runOnUiThread(() -> openInstaller(job, apk));
+            } catch (Exception e) {
+                synchronized (this) {
+                    if (update != job) return;
+                    update = null;
+                    pendingUpdate = null;
+                    call.reject(e instanceof UpdateDownload.Invalid ? e.getMessage() : "下载更新失败，请检查网络和可用空间");
+                }
             }
-            Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", apk);
-            Intent i = new Intent(Intent.ACTION_VIEW);
-            i.setDataAndType(uri, "application/vnd.android.package-archive");
-            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-            getActivity().startActivity(i);
-            call.resolve();
-        } catch (Exception e) {
-            call.reject("打不开安装器：" + e.getMessage());
+        });
+    }
+
+    private void report(UpdateDownload job, String phase, long loaded, long total) {
+        if (update != job) return;
+        JSObject event = new JSObject();
+        event.put("requestId", job.id);
+        event.put("phase", phase);
+        event.put("loaded", loaded);
+        event.put("total", total);
+        notifyListeners("updateProgress", event);
+    }
+
+    @PluginMethod
+    public synchronized void cancelUpdate(PluginCall call) {
+        if (update != null && update.id.equals(call.getString("requestId"))) cancelDownload();
+        call.resolve();
+    }
+
+    private void cancelDownload() {
+        if (update == null) return;
+        update.cancel();
+        update = null;
+        pendingUpdate.reject("更新已取消", "CANCELLED");
+        pendingUpdate = null;
+    }
+
+    @Override
+    protected synchronized void handleOnDestroy() {
+        cancelDownload();
+        if (instance == this) instance = null;
+        super.handleOnDestroy();
+    }
+
+    @SuppressWarnings("deprecation")
+    private static Signature[] signers(PackageInfo info) {
+        if (Build.VERSION.SDK_INT < 28) return info.signatures;
+        return info.signingInfo == null ? null : info.signingInfo.getApkContentsSigners();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void verifyApk(File apk, String version) throws UpdateDownload.Invalid {
+        PackageManager pm = getContext().getPackageManager();
+        String name = getContext().getPackageName();
+        int flags = Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+        PackageInfo installed;
+        try { installed = pm.getPackageInfo(name, flags); }
+        catch (PackageManager.NameNotFoundException e) { throw new UpdateDownload.Invalid("无法读取当前版本"); }
+        PackageInfo candidate = pm.getPackageArchiveInfo(apk.getAbsolutePath(), flags);
+        if (candidate == null || !name.equals(candidate.packageName)) throw new UpdateDownload.Invalid("不是本应用的安装包");
+        Signature[] a = signers(installed), b = signers(candidate);
+        if (a == null || a.length == 0 || b == null || a.length != b.length
+            || !new HashSet<>(Arrays.asList(a)).equals(new HashSet<>(Arrays.asList(b)))) {
+            throw new UpdateDownload.Invalid("安装包签名与当前应用不一致");
+        }
+        boolean newer = Build.VERSION.SDK_INT >= 28
+            ? candidate.getLongVersionCode() > installed.getLongVersionCode() : candidate.versionCode > installed.versionCode;
+        if (!newer || !version.equals(candidate.versionName)) throw new UpdateDownload.Invalid("安装包版本不匹配或不是更新版本");
+    }
+
+    private synchronized void openInstaller(UpdateDownload job, File apk) {
+        if (update != job) return;
+        Activity activity = getActivity();
+        try {
+            if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
+                pendingUpdate.reject("请返回应用后继续安装");
+                return;
+            }
+            boolean settings = Build.VERSION.SDK_INT >= 26 && !activity.getPackageManager().canRequestPackageInstalls();
+            Intent intent;
+            if (settings) {
+                intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.getPackageName()));
+            } else {
+                Uri uri = FileProvider.getUriForFile(activity, activity.getPackageName() + ".fileprovider", apk);
+                intent = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            }
+            report(job, "install", apk.length(), apk.length());
+            activity.startActivity(intent);
+            JSObject out = new JSObject();
+            out.put("status", settings ? "settings" : "install");
+            pendingUpdate.resolve(out);
+        } catch (RuntimeException e) {
+            pendingUpdate.reject("无法打开系统安装界面，请检查应用安装权限");
+        } finally {
+            update = null;
+            pendingUpdate = null;
         }
     }
 

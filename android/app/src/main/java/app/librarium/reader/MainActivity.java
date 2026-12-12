@@ -25,6 +25,7 @@ public class MainActivity extends BridgeActivity {
         new Handler(Looper.getMainLooper()).postDelayed(this::markReady, 2500);
 
         registerPlugin(EbookNative.class);
+        registerPlugin(ReleaseAlerts.class);
         super.onCreate(savedInstanceState);
         EbookNative.offer(getIntent());   // 冷启动就是被「用 EBOOK 打开」拉起来的
 

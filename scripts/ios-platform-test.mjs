@@ -48,7 +48,9 @@ test('real Capacitor proxy: native open, immersive mode and file import do not h
       })(),
       new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('native bridge hung')),1000);})
     ]).finally(()=>clearTimeout(timer));
-    for (const method of methods) assert.ok(calls.some(c=>c.method===method),method+' never reached native bridge');
+    // ready() only dismisses the Android native splash. iOS mounts the JS splash directly.
+    assert.equal(calls.some(c=>c.method==='ready'), false);
+    for (const method of methods.slice(1)) assert.ok(calls.some(c=>c.method===method),method+' never reached native bridge');
     assert.ok(!calls.some(c=>c.method==='then'));
     assert.equal(calls.find(c=>c.method==='openLanzou').options.pwd,'test');
   `], {cwd:new URL('..',import.meta.url),encoding:'utf8',timeout:5000});
@@ -74,9 +76,10 @@ for (const [os, platform, canUpdate] of [
       ${!canUpdate ? `
         globalThis.fetch = () => { throw new Error('unsupported platforms must not fetch APK updates'); };
         const update = await import('./src/lib/update.js');
-        assert.equal(await update.checkUpdate({ force: true }), null);
-        await assert.rejects(update.installUpdate({ file: 'test.apk' }), /SideStore/);
-        await assert.rejects(native.installApk('test.apk', new Uint8Array()), /APK/);
+        if (native.platform === 'web') assert.equal(await update.checkUpdate({ force: true }), null);
+        await assert.rejects(update.installUpdate({ version: '0.4.0', file: 'test.apk' }), /安装包/);
+        await assert.rejects(native.downloadAndroidUpdate({}), /APK/);
+        assert.equal(native.installApk, undefined);
         const off = native.onBackButton(() => true);
         off();
       ` : ''}

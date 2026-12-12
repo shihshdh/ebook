@@ -1,78 +1,143 @@
-// 检查更新：仓库根目录的 latest.json 写着最新版本号和安装包文件名（发版时一起改）。
-// 只在客户端里查（网页版本来就是最新的）；走 GitHub 加速代理，国内不开代理也能查。
-//   安卓：默认浏览器下载 APK，用户下载后打开安装。
-//   Windows：下好安装包放进「下载」文件夹并在资源管理器里选中，双击安装
-import { getBinary, getJSON, releaseAssetUrls, repoFileUrls } from './net.js';
-import { platform, saveExport, supportsPackageUpdate, mobileOS, browser } from './native.js';
+// 只有官方 HTTPS 元数据能指定版本和校验值。代理只分发已知摘要的文件。
+import { getBinary, releaseAssetUrls } from './net.js';
+import { isNative, platform, mobileOS, nativeGetText, downloadAndroidUpdate, saveExport } from './native.js';
 
 const OWNER = 'shihshdh', REPO = 'ebook';
-// 「以后再说」只管这一次打开（sessionStorage）：下次打开还提示。以前存在 localStorage 里是永久跳过这个版本，读到就清掉
 const SKIP_KEY = 'librarium.update.skip';
-try { localStorage.removeItem(SKIP_KEY); } catch {}
+const target = platform === 'tauri' ? 'windows' : mobileOS;
 export const current = __APP_VERSION__;
+const stable = v => typeof v === 'string' && /^(0|[1-9]\d{0,8})(\.(0|[1-9]\d{0,8})){2}$/.test(v);
+const filename = (v, os) => 'EBOOK_' + v + ({ windows: '_x64-setup.exe', android: '.apk', ios: '_ios-unsigned.ipa' })[os];
 
-/** '0.3.10' > '0.3.9' */
 export function newer(a, b) {
-  const pa = String(a).split('.').map(Number), pb = String(b).split('.').map(Number);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const d = (pa[i] || 0) - (pb[i] || 0);
-    if (d) return d > 0;
+  if (!stable(a) || !stable(b)) return false;
+  const left = a.split('.').map(Number), right = b.split('.').map(Number);
+  const i = left.findIndex((n, i) => n !== right[i]);
+  return i >= 0 && left[i] > right[i];
+}
+
+function validate(version, file, hash, os) {
+  if (!stable(version) || file !== filename(version, os) || typeof hash !== 'string' || !/^[0-9a-f]{64}$/i.test(hash)) {
+    throw new Error('新版安装包信息不完整，请稍后再试');
   }
-  return false;
+  return { version, file, sha256: hash.toLowerCase() };
 }
 
-/**
- * @param {{force?: boolean}} opts force=true 时忽略「以后再说」
- * @returns {Promise<null | {version, notes, file, sha256}>} 有新版且适用于本平台时返回
- */
+export function parseUpdate(info, release, os = target) {
+  let version, asset, notes, hash;
+  if (info?.draft || info?.prerelease) throw new Error('不是正式版');
+  if (release) {
+    if (info?.draft !== false || info.prerelease !== false || !info.tag_name?.startsWith('v')) throw new Error('不是正式版');
+    version = info.tag_name.slice(1);
+    asset = info.assets?.find(item => item.state === 'uploaded' && item.name === filename(version, os));
+    hash = asset?.digest?.match(/^sha256:([0-9a-f]{64})$/i)?.[1];
+    notes = info.body?.trim().split('\n')[0].replace(/^>\s*/, '');
+  } else {
+    version = info?.version;
+    asset = info?.[os];
+    hash = asset?.sha256;
+    notes = info?.notes;
+  }
+  if (!stable(version)) throw new Error('版本号无效');
+  if (!asset) return null; // 支持单端发版
+  const data = validate(version, release ? asset.name : asset.file, hash, os);
+  return { ...data, notes: typeof notes === 'string' ? notes.trim().slice(0, 480) : '' };
+}
+
+async function latest() {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), 10000);
+  const load = async (url, api) => {
+    const raw = await nativeGetText(url, { timeout: 7000, signal: abort.signal });
+    return parseUpdate(JSON.parse(raw), api);
+  };
+  try {
+    const [a, b] = await Promise.allSettled([
+      load('https://raw.githubusercontent.com/shihshdh/ebook/main/latest.json?check=' + Date.now(), false),
+      load('https://api.github.com/repos/shihshdh/ebook/releases/latest', true),
+    ]);
+    if (!a.value && !b.value) {
+      if (a.status === 'rejected' || b.status === 'rejected') throw new Error('暂时无法确认最新版本');
+      return null;
+    }
+    if (!a.value || !b.value) return a.value || b.value;
+    if (a.value.version === b.value.version && a.value.sha256 !== b.value.sha256) {
+      throw new Error('官方安装包校验信息不一致，请稍后再试');
+    }
+    return newer(b.value.version, a.value.version) ? b.value : a.value;
+  } finally { clearTimeout(timer); }
+}
+
+let inFlight;
+let dismissed;
 export async function checkUpdate({ force = false } = {}) {
-  if (!supportsPackageUpdate) return null;
-  // 不走 jsDelivr 的分支缓存（会晚 12 小时），代理 / raw 优先
-  const info = await getJSON(repoFileUrls(OWNER, REPO, 'main', 'latest.json', { big: true }));
-  if (!info?.version || !newer(info.version, current)) return null;
-  if (!force) { try { if (sessionStorage.getItem(SKIP_KEY) === info.version) return null; } catch {} }
-  const asset = platform === 'capacitor' ? info.android : info.windows;
-  if (!asset?.file) return null;
-  return { version: info.version, notes: info.notes || '', file: asset.file, sha256: asset.sha256 || '' };
+  if (!isNative) return null;
+  inFlight ||= latest().finally(() => { inFlight = null; });
+  const u = await inFlight;
+  if (!u || !newer(u.version, current)) return null;
+  if (!force) {
+    try { dismissed ||= sessionStorage.getItem(SKIP_KEY); } catch {}
+    if (dismissed === u.version) return null;
+  }
+  return u;
 }
 
-export function skipUpdate(version) { try { sessionStorage.setItem(SKIP_KEY, version); } catch {} }
+export function skipUpdate(version) {
+  dismissed = version;
+  try { sessionStorage.setItem(SKIP_KEY, version); } catch {}
+}
 
 async function sha256Hex(bytes) {
-  const d = await crypto.subtle.digest('SHA-256', bytes);
-  return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('');
+  // 一些自定义 scheme 的 WKWebView 没有 Web Crypto，仍须完整校验。
+  if (!globalThis.crypto?.subtle) {
+    const { default: cryptoJS } = await import('crypto-js');
+    return cryptoJS.SHA256(cryptoJS.lib.WordArray.create(bytes)).toString();
+  }
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, '0')).join('');
 }
 
-const assetUrls = (u) => releaseAssetUrls(OWNER, REPO, `v${u.version}`, u.file);
-/** 在系统浏览器里下安装包用的地址（国内加速线路）：应用里下不动的时候给用户一个退路 */
-export const browserDownloadUrl = (u) => assetUrls(u)[0];
-export const usesBrowserUpdate = mobileOS === 'android';
-
-/**
- * 安卓打开浏览器；桌面下载并校验。onProgress(0..1)；onPhase('browser' | 'download' | 'verify' | 'install')。
- * 返回给用户看的提示
- */
 export async function installUpdate(u, onProgress, { onPhase, signal } = {}) {
-  if (!supportsPackageUpdate) throw new Error('iOS 请通过 SideStore 导入新版 IPA 更新');
   signal?.throwIfAborted();
-  if (usesBrowserUpdate) {
-    // 手机更新交给默认浏览器，避免大 APK 经 WebView/base64 桥接占用多份内存。
-    onPhase?.('browser');
-    await browser.openExternal({ url: browserDownloadUrl(u) });
-    return '已打开浏览器，请下载 APK 后点击安装；若系统提示，请允许该浏览器安装应用';
-  }
+  if (!isNative || !newer(u.version, current)) throw new Error('请选择适用于本机的新版安装包');
+  const { file, sha256, version } = validate(u.version, u.file, u.sha256, target);
+  const urls = releaseAssetUrls(OWNER, REPO, 'v' + version, file);
+  const progress = (loaded, total) => {
+    if (!signal?.aborted) onProgress?.(total > 0 ? Math.min(1, Math.max(0, loaded / total)) : 0);
+  };
   onPhase?.('download');
-  const blob = await getBinary(assetUrls(u),
-    (loaded, total) => onProgress?.(total ? loaded / total : 0), { expectZip: platform === 'capacitor', signal });
-  onPhase?.('verify');
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  if (u.sha256 && (await sha256Hex(bytes)) !== u.sha256.toLowerCase()) throw new Error('安装包校验没通过，换个网络再试');
-  onPhase?.('install');
-  if (platform === 'capacitor') {
-    const { installApk } = await import('./native.js');
-    await installApk(u.file, bytes);
-    return '安装器已打开，按提示安装即可（第一次需要允许 EBOOK 安装应用）';
+  if (target === 'android') {
+    const result = await downloadAndroidUpdate({ version, sha256, urls }, ({ phase, loaded, total }) => {
+      onPhase?.(phase);
+      if (phase === 'download') progress(loaded, total);
+    }, signal);
+    if (!['settings', 'install'].includes(result?.status)) throw new Error('未能打开系统安装器');
+    return result.status;
   }
-  const where = await saveExport(u.file, bytes);
-  return `安装包已存到 ${where}，关掉 EBOOK 后双击安装`;
+
+  // 在每条下载线路内部校验，损坏的镜像不抢占其他有效结果。
+  const verified = new WeakMap();
+  const blob = await getBinary(urls, progress, {
+    signal, expectZip: target === 'ios',
+    async validate(blob) {
+      if (blob.size > 128 * 1024 * 1024) throw new Error('安装包过大');
+      const data = new Uint8Array(await blob.arrayBuffer());
+      if (await sha256Hex(data) !== sha256) throw new Error('安装包校验失败');
+      verified.set(blob, data);
+    },
+  });
+  signal?.throwIfAborted();
+  const bytes = verified.get(blob);
+  if (!bytes) throw new Error('安装包未通过校验');
+  if (target === 'ios') {
+    onPhase?.('save');
+    await saveExport(file, bytes);
+    return 'saved';
+  }
+  onPhase?.('verify');
+  const { invoke } = await import('@tauri-apps/api/core');
+  signal?.throwIfAborted();
+  // 原生侧再次独立查验官方摘要，只允许启动已验证的安装向导。
+  await invoke('install_update', bytes, { headers: { 'x-version': version } });
+  return 'install';
 }

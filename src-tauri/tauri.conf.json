@@ -33,6 +33,7 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser",
+        "installerHooks": "./release-alerts.nsh",
         "languages": [
           "SimpChinese"
         ],

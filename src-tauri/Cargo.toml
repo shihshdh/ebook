@@ -21,7 +21,11 @@ percent-encoding = "2"
 
 # 再次启动时探测旧实例是否卡死（见 main.rs guard_frozen_instance）；单实例插件已经在用 0.59，不额外下载
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Data_Xml_Dom", "UI_Notifications", "Win32_System_Com", "Win32_System_Ole", "Win32_System_TaskScheduler", "Win32_System_Variant", "Win32_System_WinRT"] }
+semver = "1"
+sha2 = "0.10"
+tempfile = "3"
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 
 [profile.release]
 codegen-units = 1

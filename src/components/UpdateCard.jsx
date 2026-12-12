@@ -1,108 +1,167 @@
-// 有新版时在首页弹一张卡片：更新 / 以后。
-//   · 每次打开都查：开屏放完 1.2 秒后查一次；「以后」只管这一次打开，下次打开还会弹（见 lib/update.js）
-//   · 自动查到的只在首页弹（在别的页就等回到首页）；插件页手动「检查更新」查到的当场弹
-//   · 下载走国内能直连的 GitHub 加速代理，按本机实测快慢排，直连 github.com 垫底；下完核对 SHA-256
-//   · 下载中可以取消；分步显示（下载 → 校验 → 打开安装器）；下了 25 秒还没好、或者没下成，给一个「用浏览器下载」的退路
-//     （0.3.15 上有人卡在 100% 不动：某一路下到的不是安装包、作废以后进度条没退回，别的线路又慢）
-import { useEffect, useRef, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Icon from './Icon.jsx';
-import { browserDownloadUrl, checkUpdate, current, installUpdate, skipUpdate, usesBrowserUpdate } from '../lib/update.js';
+import { checkUpdate, current, installUpdate, skipUpdate, newer } from '../lib/update.js';
+import { onReleaseAlert } from '../lib/releaseAlerts.js';
+import { isNative, mobileOS, onBackButton } from '../lib/native.js';
 import { useUIActions } from '../lib/ui.jsx';
+import { prefersReduced } from '../lib/motion.js';
 
+const interval = 15 * 60 * 1000;
+
+// 检查和展现分开。阅读、开屏时暂缓提醒，恢复后重新检查。手动检查不受「稍后」限制。
 export default function UpdateCard({ hidden }) {
   const { toast } = useUIActions();
-  const { pathname } = useLocation();
-  const [upd, setUpd] = useState(null);      // { version, notes, file, sha256, manual }
-  const [state, setState] = useState('idle');   // idle | loading | done
-  const [p, setP] = useState(0);
-  const [phase, setPhase] = useState('download');   // download | verify | install
-  const [slow, setSlow] = useState(false);          // 下了 25 秒还没好
-  const [failed, setFailed] = useState(false);      // 上一次没下成
-  const run = useRef(null);                         // 正在下的那次：AbortController
-  const checked = useRef(false);
-  const goBtn = useRef(null);
-
-  // 开屏放完再查（不和开屏抢），一次打开只自动查一次
-  useEffect(() => {
-    if (hidden || checked.current) return;
-    checked.current = true;
-    let dead = false;
-    const t = setTimeout(() => checkUpdate().then(u => { if (!dead && u) setUpd(u); }).catch(e => console.info('[update]', e?.message)), 1200);
-    return () => { dead = true; clearTimeout(t); };
-  }, [hidden]);
-  // 插件页「检查更新」按钮发这个事件：当场弹
-  useEffect(() => {
-    const manual = (e) => { setState('idle'); setUpd({ ...e.detail, manual: true }); };
-    window.addEventListener('librarium:update', manual);
-    return () => window.removeEventListener('librarium:update', manual);
+  const [offer, setOffer] = useState(null);
+  const [open, setOpen] = useState(false);
+  const last = useRef(0);
+  const manual = useCallback(u => {
+    if (!u || !newer(u.version, current)) return;
+    setOffer(u);
+    setOpen(true);
   }, []);
-
-  const open = !!upd && !hidden && state !== 'done' && (upd.manual || pathname === '/');
-  const later = () => { if (state === 'loading') return; skipUpdate(upd.version); setUpd(null); };
   useEffect(() => {
-    if (!open) return;
-    goBtn.current?.focus({ preventScroll: true });
-    const key = (e) => { if (e.key === 'Escape') later(); };
-    addEventListener('keydown', key);
-    return () => removeEventListener('keydown', key);
-  }, [open, state]);
+    if (!isNative || open) return;
+    const show = e => manual(e.detail);
+    window.addEventListener('librarium:update', show);
+    let gone = false;
+    const off = onReleaseAlert(async () => {
+      try {
+        const u = await checkUpdate({ force: true });
+        if (gone) return;
+        if (u) manual(u);
+        else toast('已经是最新版');
+      } catch { if (!gone) toast('暂时无法检查新版，请稍后重试', { tone: 'error' }); }
+    });
+    return () => { gone = true; off?.(); window.removeEventListener('librarium:update', show); };
+  }, [manual, open, toast]);
 
   useEffect(() => {
-    if (state !== 'loading') return;
-    setSlow(false);
-    const t = setTimeout(() => setSlow(true), 25000);
-    return () => clearTimeout(t);
-  }, [state]);
+    if (!isNative || hidden || open) return;
+    let gone = false, busy = false;
+    const check = async () => {
+      if (busy || document.hidden || navigator.onLine === false || Date.now() - last.current < 60000) return;
+      busy = true;
+      try {
+        const u = await checkUpdate();
+        if (gone) return;
+        last.current = Date.now();
+        setOffer(u);
+      } catch { /* 离线不打断用户，下次联网、唤醒或轮询时重试。 */ }
+      finally { busy = false; }
+    };
+    const online = () => { last.current = 0; check(); };
+    const first = setTimeout(check, 1200);
+    const repeat = setInterval(check, interval);
+    document.addEventListener('visibilitychange', check);
+    window.addEventListener('focus', check);
+    window.addEventListener('online', online);
+    return () => {
+      gone = true;
+      clearTimeout(first); clearInterval(repeat);
+      document.removeEventListener('visibilitychange', check);
+      window.removeEventListener('focus', check);
+      window.removeEventListener('online', online);
+    };
+  }, [hidden, open]);
 
-  if (!open) return null;
+  const later = useCallback(() => {
+    skipUpdate(offer.version);
+    setOffer(null); setOpen(false);
+  }, [offer]);
+  if (!offer || hidden) return null;
+  if (open) return <UpdateDialog update={offer} dismiss={later} />;
+  return <aside className="upd-notice glass-dense" aria-label="新版提醒" key={offer.version}>
+    <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog">
+      <span className="upd-badge"><Icon name="download" size={18} /></span>
+      <span role="status">EBOOK {offer.version} 可更新</span>
+      <span className="upd-view">查看</span>
+    </button>
+    <button className="upd-dismiss" type="button" aria-label="稍后提醒" onClick={later}><Icon name="close" size={16} /></button>
+  </aside>;
+}
+
+function UpdateDialog({ update, dismiss }) {
+  const modal = useRef(null), run = useRef(null);
+  const [state, setState] = useState('idle');
+  const [error, setError] = useState('');
+  const [p, setP] = useState(0);
+  const [phase, setPhase] = useState('download');
+  const ios = mobileOS === 'ios';
+  const busy = state === 'loading';
+  const done = state === 'install' || state === 'saved';
+  const close = useCallback(() => {
+    const dialog = modal.current;
+    if (run.current || !dialog || dialog.hasAttribute('data-closing')) return;
+    if (prefersReduced() || !dialog.animate) return dismiss();
+    dialog.setAttribute('data-closing', '');
+    dialog.animate({ opacity: [1, 0] }, { duration: 240, easing: 'ease-in', fill: 'forwards' }).onfinish = dismiss;
+  }, [dismiss]);
+
+  useEffect(() => {
+    const el = modal.current, opener = document.activeElement;
+    if (el.showModal) el.showModal();
+    else { el.setAttribute('open', ''); el.querySelector('button').focus(); }
+    document.documentElement.classList.add('upd-visible');
+    const off = onBackButton(() => { close(); return true; });
+    return () => {
+      run.current?.abort();
+      off();
+      document.documentElement.classList.remove('upd-visible');
+      el.close?.(); opener?.focus?.({ preventScroll: true });
+    };
+  }, [close]);
 
   const go = async () => {
-    const ctl = new AbortController();
-    run.current = ctl;
-    setState('loading'); setP(0); setPhase('download'); setFailed(false);
+    if (run.current || modal.current.hasAttribute('data-closing')) return;
+    const ctl = run.current = new AbortController();
+    setState('loading'); setP(0); setPhase('download'); setError('');
     try {
-      const msg = await installUpdate(upd, setP, { onPhase: setPhase, signal: ctl.signal });
-      setState('done');
-      toast(msg, { tone: 'ok', ms: 6000 });
+      const status = await installUpdate(update, setP, { onPhase: setPhase, signal: ctl.signal });
+      setState(status);
     } catch (e) {
       setState('idle');
-      if (ctl.signal.aborted) return;   // 自己点了取消
-      setFailed(true);
-      toast((usesBrowserUpdate ? '无法打开更新下载页：' : '更新没下成：') + (e?.message || '网络错误'), { tone: 'error', ms: 4000 });
-    } finally {
-      if (run.current === ctl) run.current = null;
-    }
+      if (!ctl.signal.aborted) setError((e?.message || String(e) || '下载失败，请稍后重试').slice(0, 160));
+    } finally { run.current = null; }
   };
-  const cancel = () => run.current?.abort();
-  const label = phase === 'browser' ? '打开浏览器…' : phase === 'verify' ? '校验中…' : phase === 'install' ? '打开安装器…' : p ? Math.round(p * 100) + '%' : '连接中…';
-
-  return (
-    <div className="upd-layer">
-      <div className="upd-scrim" onClick={later} />
-      <section className="upd-card glass-dense" role="dialog" aria-modal="true" aria-labelledby="upd-title">
-        <p className="eyebrow">NEW VERSION · 有新版本</p>
-        <h2 id="upd-title" className="serif">EBOOK {upd.version}</h2>
-        <p className="upd-ver muted num">当前 {current}</p>
-        {upd.notes && <p className="upd-notes">{upd.notes}</p>}
-        <div className="upd-actions">
-          {state === 'loading'
-            ? <div className="upd-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p * 100)}>
-                <span className="upd-track" style={{ '--p': p }}><i /></span>
-                <span className="num muted">{label}</span>
-                {phase === 'download' && <button className="btn btn-ghost sm upd-cancel" onClick={cancel}>取消</button>}
-              </div>
-            : <>
-                <button ref={goBtn} className="btn btn-gold" onClick={go}><Icon name="download" size={16} />{usesBrowserUpdate ? '浏览器下载更新' : '更新'}</button>
-                <button className="btn btn-ghost" onClick={later}>以后</button>
-              </>}
-        </div>
-        {usesBrowserUpdate
-          ? <p className="upd-foot muted">使用默认浏览器下载 APK，下载完成后点击文件安装。首次安装需允许该浏览器安装应用。</p>
-          : (state === 'loading' && slow) || (state === 'idle' && failed)
-          ? <p className="upd-foot muted">{failed ? '没下成？' : '下得慢？'}可以<a href={browserDownloadUrl(upd)} target="_blank" rel="noreferrer">用浏览器下载</a>，下好后手动安装</p>
-          : <p className="upd-foot muted">经国内加速线路下载，下完自动校验安装包</p>}
-      </section>
-    </div>
-  );
+  const label = phase === 'install' ? '正在打开安装器' : phase === 'save' ? '正在保存 IPA' :
+    phase === 'verify' ? '正在核对安装包' : p ? '下载中 ' + Math.min(99, Math.floor(p * 100)) + '%' : '正在连接';
+  const hint = state === 'settings' ? '请在系统设置中允许 EBOOK 安装应用，返回后点「继续安装」。' :
+    state === 'saved' ? '已保存 IPA。打开 SideStore，在「My Apps」中点 + 导入，覆盖安装即可。' :
+    state === 'install' ? (mobileOS ? '已打开系统安装器，请按提示确认更新。' : '已打开安装向导，请按提示确认关闭 EBOOK 并完成更新。') :
+    ios ? '下载并校验后保存到「文件」，再用 SideStore 签名安装。' : '应用内下载并校验，安装前请确认。';
+  return <dialog className="upd-layer" ref={modal} aria-labelledby="upd-title" aria-modal="true"
+    onCancel={e => { e.preventDefault(); close(); }}
+    onKeyDown={e => {
+      e.stopPropagation();
+      if (e.key === 'Escape') { e.preventDefault(); close(); }
+      if (e.key === 'Tab' && !modal.current.showModal) {
+        const items = modal.current.querySelectorAll('button');
+        const first = items[0], last = items[items.length - 1];
+        if (e.shiftKey && e.target === first) { e.preventDefault(); last.focus(); }
+        if (!e.shiftKey && e.target === last) { e.preventDefault(); first.focus(); }
+      }
+    }}
+    onClick={e => { if (e.target === e.currentTarget) close(); }}>
+    <section className="upd-card glass-dense">
+      <header><span className="upd-badge"><Icon name="download" size={22} /></span>
+        <div><h2 id="upd-title">EBOOK {update.version}</h2>
+          <p className="upd-ver muted num">当前版本 {current}</p></div>
+      </header>
+      {update.notes && <p className="upd-notes">{update.notes}</p>}
+      <p className="upd-foot" role="status" key={state}>{hint}</p>
+      {error && <p className="upd-error" role="alert">{error}</p>}
+      <div className="upd-actions" key={busy ? 'progress' : 'actions'}>
+        {busy ? <div className="upd-bar">
+          <span className="upd-track" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100}
+            aria-valuenow={p && phase === 'download' ? Math.min(99, Math.floor(p * 100)) : undefined}
+            style={{ '--p': p }}><i /></span>
+          <span className="num" role="status">{label}</span>
+          {phase === 'download' && <button className="btn btn-ghost upd-cancel" onClick={() => run.current?.abort()}>取消</button>}
+        </div> : done ? <button className="btn btn-gold" onClick={close}>知道了</button> : <>
+          <button className="btn btn-gold" onClick={go}>{state === 'settings' ? '继续安装' : error ? '重试' : ios ? '下载 IPA' : '立即更新'}</button>
+          <button className="btn btn-ghost" onClick={close}>稍后</button>
+        </>}
+      </div>
+    </section>
+  </dialog>;
 }

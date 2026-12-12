@@ -2093,15 +2093,19 @@ name = "librarium"
 version = "0.4.5"
 dependencies = [
  "percent-encoding",
+ "semver",
  "serde",
  "serde_json",
+ "sha2",
  "tauri",
  "tauri-build",
  "tauri-plugin-http",
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
  "tauri-plugin-window-state",
+ "tempfile",
  "url",
+ "windows",
  "windows-sys 0.59.0",
 ]
 

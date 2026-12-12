@@ -78,7 +78,8 @@ function offlineHTTP() {
       if (pathname === '/out/merged.csv') return reply('novel_link,main,author\n', 'text/csv');
       if (pathname === '/out/epub_index.json') return reply(Object.fromEntries(novels.map(([aid, title]) => [aid,
         { title, tag: 'test', volumes: [{ title: '第一卷', file: 'one.epub' }] }])));
-      if (pathname === '/latest.json') return reply({});
+      if (pathname === '/latest.json') return reply({ version: '0.0.0' });
+      if (pathname === '/releases/latest') return reply({ tag_name: 'v0.0.0', draft: false, prerelease: false, assets: [] });
       if (key === 'list') return reply({ comics: comics.slice((id - 1) * 15, id * 15), maxPage: 2 });
       if (key === 'search') return reply({ comics: comics.filter(c => c.title.includes(q)), maxPage: 1 });
       if (key === 'genre') return reply({ comics: comics.filter(c => c.tags.includes(q)), maxPage: 1 });
@@ -117,6 +118,9 @@ const fixture = {
   transform(code, id) {
     if (!id.startsWith(root)) return;
     const name = id.slice(root.length);
+    if (name === 'lib/update.js') return code
+      .replace('https://raw.githubusercontent.com/shihshdh/ebook/main/latest.json', 'https://reader.fixture/latest.json')
+      .replace('https://api.github.com/repos/shihshdh/ebook/releases/latest', 'https://reader.fixture/releases/latest');
     if (name === 'styles/tokens.css') return code.replace(/@import url\('https:[^']+'\);/g, '');
     if (name === 'lib/accounts.js' || name === 'lib/idb.js' || name === 'comic/cover-cache.js') {
       return code.replaceAll('librarium', 'reader.fixture');
