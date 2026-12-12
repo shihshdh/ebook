@@ -62,7 +62,9 @@ iPhone 需要用 SideStore 签名。安卓和 Windows 可以直接安装。升�
 1. 按 SideStore 官方的[准备步骤](https://docs.sidestore.io/docs/installation/prerequisites)和[安装指南](https://docs.sidestore.io/docs/installation/install)完成签名工具设置。
 2. iPhone 连接 Wi-Fi 和 LocalDevVPN，打开 SideStore 的 **My Apps**，先点 SideStore 旁边的剩余天数，确认能刷新签名。
 3. 把上表中的未签名 IPA 存到「文件」。在 **My Apps** 点 **＋**，选择 IPA，等 EBOOK 出现在 **Active** 列表里。
-4. 到期前在 SideStore 刷新签名。升级时可以在 EBOOK 内下载并保存新 IPA，再用原账号在 SideStore 导入，覆盖安装。
+4. [免费 Apple 账号的描述文件有效期为 7 天](https://developer.apple.com/help/account/basics/about-your-developer-account/)。到期前在 SideStore 刷新签名。升级时可以在 EBOOK 内下载并保存新 IPA，再用原账号在 SideStore 导入，覆盖安装。
+
+**用电脑安装后的续签**　如果 SideStore 的「My Apps」里没有 EBOOK，可在到期前用原账号在电脑端通过 iloader 重新签名并覆盖安装。要转到 SideStore 续签，请保留原应用，登录原账号并在 SideStore 导入同一个 IPA，确认 EBOOK 出现在列表里且能刷新。详见 [SideStore 常见问题](https://docs.sidestore.io/docs/faq.html)。
 
 <details>
 <summary>SideStore 报配对失败或登录过期</summary>
