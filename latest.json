@@ -1,17 +1,17 @@
 {
-  "version": "0.4.4",
-  "notes": "漫画封面大多不再经过漫画源脚本，提前下载、同时下载更多；插件页显示每个漫画源的封面情况。",
+  "version": "0.4.5",
+  "notes": "修复部分漫画章节打不开和书架缺封面的问题，加快封面加载，补全搜索结果，新增书源恢复和意见反馈。",
   "windows": {
-    "file": "EBOOK_0.4.4_x64-setup.exe",
-    "sha256": "90764dbeac7cc046228907150b34a2722100cec67fa4c0b688d88203dc2faa50"
+    "file": "EBOOK_0.4.5_x64-setup.exe",
+    "sha256": "6616d2c15de93e541b75497f6be708b5de1ec50c0a36d1288cde3c51f54222fd"
   },
   "android": {
-    "file": "EBOOK_0.4.4.apk",
-    "sha256": "ed3a185bb2cf57052165173b549f6cbc42be4deb55b282342100f2a13e189767"
+    "file": "EBOOK_0.4.5.apk",
+    "sha256": "c4ce70b415a849f4b3b382fb54b882b1ef379a8c4e3af2277ececce5d9991143"
   },
   "ios": {
-    "file": "EBOOK_0.4.4_ios-unsigned.ipa",
-    "sha256": "56d45872785a93879293ec25fb5d4e4ee6d565b3d7b044dd90ae11cc7a4d0f25",
+    "file": "EBOOK_0.4.5_ios-unsigned.ipa",
+    "sha256": "b49cc07e1792d0b227b8789b181c501e2776e595eff2a9cb377f661db6adc53a",
     "unsigned": true
   }
 }

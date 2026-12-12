@@ -14,9 +14,9 @@
 
 | 平台 | 文件 | 安装与更新 |
 |---|---|---|
-| iPhone（iOS 15 及以上） | [EBOOK_0.4.4_ios-unsigned.ipa](https://github.com/shihshdh/ebook/releases/download/v0.4.4/EBOOK_0.4.4_ios-unsigned.ipa) | 用 SideStore 安装，见下方「iPhone 安装」 |
-| 安卓 | [EBOOK_0.4.4.apk](https://github.com/shihshdh/ebook/releases/download/v0.4.4/EBOOK_0.4.4.apk) | 直接安装；以后在应用里「检查更新」 |
-| Windows 10 / 11 | [EBOOK_0.4.4_x64-setup.exe](https://github.com/shihshdh/ebook/releases/download/v0.4.4/EBOOK_0.4.4_x64-setup.exe) | 直接安装；以后在应用里「检查更新」 |
+| iPhone（iOS 15 及以上） | [EBOOK_0.4.5_ios-unsigned.ipa](https://github.com/shihshdh/ebook/releases/download/v0.4.5/EBOOK_0.4.5_ios-unsigned.ipa) | 用 SideStore 安装，见下方「iPhone 安装」 |
+| 安卓 | [EBOOK_0.4.5.apk](https://github.com/shihshdh/ebook/releases/download/v0.4.5/EBOOK_0.4.5.apk) | 直接安装；以后在应用里「检查更新」 |
+| Windows 10 / 11 | [EBOOK_0.4.5_x64-setup.exe](https://github.com/shihshdh/ebook/releases/download/v0.4.5/EBOOK_0.4.5_x64-setup.exe) | 直接安装；以后在应用里「检查更新」 |
 
 > Windows 第一次运行如果提示「Windows 已保护你的电脑」，点「更多信息 → 仍要运行」。
 
@@ -34,13 +34,14 @@ EBOOK 不在 App Store 上架，iPhone 版是**未签名的 IPA**，要用 [Side
 
 - **漫画**：随包 38 个漫画源，新账户默认开启 24 个，旧账户升级自动补入新增源；高分神作推荐、统一搜索、条漫 / 翻页阅读和书架进度。
 
-- **书库**：轻小说文库约 4300 本（插图版按卷下载）、427 本中文公版古籍（简体 / 繁体），也可以导入本地 TXT / EPUB。
+- **书库**：轻小说文库约 4,500 条书目（插图版按卷下载）、427 本中文公版古籍（简体 / 繁体），也可以导入本地 TXT / EPUB。
 - **推荐**：近几年的口碑佳作，偏文笔细腻的作品；按奇幻、校园、科幻、恋爱、悬疑分区；首页还有 16 本「书源里的好书」，点开按书名和作者搜索。
 - **阅读器**：分页 / 滚动、四种纸张、宋体 / 楷体（随包附带，离线可用）/ 黑体、划线笔记、书内全文搜索。
 - **书架**：继续阅读、阅读统计、筛选排序，笔记可以导出成 Markdown。
-- **书源**：内置 209 个通过静态规则检查的文字书源，也能导入 Legado（阅读 App）书源；网站现在能不能用，可以在书源页「测一遍」。
+- **书源**　内置 209 个通过静态规则检查的文字书源和 38 个漫画源，初始启用 24 个漫画源。可在「插件」里补齐缺失的内置源，或复测自动停用的源。实际可用性取决于网络及源站状态。
+- **问题反馈**　在「插件 → 意见反馈」或漫画加载失败处填写问题，复制内容或前往 GitHub 确认发布。
 - **统一搜索**：文库和书源用同一个搜索池，同名且作者一致的结果合并显示，详情里保留各来源的下载入口。
-- **书源审核与订阅**：书源只收文字书，订阅只收阅读内容；导入和读取旧数据时，会过滤掉成人、影音、漫画、软件工具这类来源。
+- **书源审核与订阅**　Legado 书源用于文字书，漫画使用独立的漫画源。订阅可导入阅读内容。
 
 ## 截图
 
