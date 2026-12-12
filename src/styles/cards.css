@@ -106,3 +106,29 @@
 @media (forced-colors: active) {
   :is(.glass, .glass-dense, .result, .search-category, .rss-item, .world-card) { outline: 1px solid CanvasText; }
 }
+
+/* 交互反馈落在具体子元素，避免整行缩放或让玻璃层随文字移动。 */
+@media (prefers-reduced-motion: no-preference) {
+  :is(.shelf-search, .rss-search, .bs-import input, .bs-import textarea, .feedback-form textarea, .acct-field input) {
+    transition: box-shadow var(--d-state), border-color var(--d-state), background-color var(--d-state);
+  }
+  :is(.result-go, .rss-card-go, .result .cover, .plugin-icon, .vol-no, .section-head .btn > svg) {
+    transition: translate var(--d-layout) var(--ease), scale 420ms var(--ease-back), color var(--d-state);
+  }
+  :is(.result, .rss-card):focus-visible :is(.result-go, .rss-card-go), .section-head .btn:focus-visible > svg { translate: 3px; color: var(--accent); }
+  :is(.plugin, .vol):focus-within :is(.plugin-icon, .vol-no) { scale: 1.06; }
+  .result:is(:focus-visible, [data-touch-down]) .cover { scale: 1.035; }
+  .plugin .btn:disabled > svg { animation: spin 1s linear infinite; }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  :is(.result, .rss-card):hover :is(.result-go, .rss-card-go), .section-head .btn:hover > svg { translate: 3px; color: var(--accent); }
+  :is(.plugin, .vol):hover :is(.plugin-icon, .vol-no) { scale: 1.06; }
+  .result:hover .cover { scale: 1.035; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root body :is(.glass, .glass-dense, .world-card, .result, .rss-item, .continue-card, .search-idle .chip, .feedback-form)::after {
+    transition: none;
+  }
+  .btn:active, .world-card:hover, .shelf-cover:hover, .rss-card:hover, .sp-cover:hover { transform: none; }
+  .search-page :is(.result-list li, .search-book, .search-category) { animation: none; }
+}

@@ -39,6 +39,16 @@
   -webkit-backdrop-filter: blur(18px) saturate(160%); backdrop-filter: blur(18px) saturate(160%);
   box-shadow: inset 0 0 0 1px var(--line), inset 0 2px 2px var(--rim), 0 6px 23px -5px var(--shadow);
 }
+/* 玻璃引擎拍到的是标题和书页，圆片在这一层外面。透镜直接折射合成后的页面，
+   画布只叠加液滴、倒影和高光。系统磨砂兜底时仍能透出背景流光。 */
+.search-box[data-glass-ready] > canvas { opacity: .44; }
+[data-theme="dark"] .search-box[data-glass-ready] > canvas { opacity: .52; }
+.search-box:not([data-glass-ready]) .surface-glass { display: none; }
+.search-box .surface-glass {
+  background: none; box-shadow: none;
+  -webkit-backdrop-filter: blur(3px) saturate(1.35); backdrop-filter: blur(3px) saturate(1.35);
+}
+.search-box .search-drop .surface-glass { opacity: var(--glass-drop-out, 0); }
 .search-field > svg { flex: none; }
 .search-field:focus-within > svg { color: var(--accent); }
 .search-box input {
@@ -58,7 +68,7 @@
 .search-drop:not(:last-child) { right: calc(var(--field) + var(--gap)); }
 .search-drop[aria-hidden="true"] { pointer-events: none; }
 .search-box:not([data-glass-ready]) .search-drop[aria-hidden="true"] { visibility: hidden; }
-.search-box[data-glass-ready] .search-drop svg {
+.search-box[data-glass-ready] .search-drop > svg {
   --out: clamp(0, (var(--glass-drop-out, 0) - .66) / .33, 1);
   opacity: var(--out); scale: calc(.4 + .6 * var(--out)); filter: blur(calc((1 - var(--out)) * 6px));
 }
@@ -139,7 +149,7 @@
 .search-categories {
   display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px;
 }
-.search-tags .chips-wrap { margin-top: 16px; }
+.search-tags .chips-wrap { padding-block: 16px 5px; }
 .search-category {
   --wash: #4a94ed;
   position: relative; isolation: isolate; display: grid; align-content: center;
@@ -160,10 +170,26 @@
 @media (prefers-reduced-motion: no-preference) {
   .search-book { animation: reveal .5s var(--ease) backwards; animation-delay: calc(var(--i) * 30ms); }
   .search-book .cover, .search-category > svg, .search-action svg { transition: transform 480ms var(--ease-back); }
-  .search-book:active .cover { transform: scale(.96); }
-  .search-category:active > svg { transform: scale(.88); }
-  .search-books .search-action:active svg { transform: rotate(145deg); }
+  .search-category { animation: search-in var(--d-layout) var(--ease) calc(var(--i) * 35ms) backwards; }
+  .search-category:is(:active, [data-touch-down]) > svg { transform: scale(.88); }
+  .search-history, .search-result-tools, .remote-errors[open] ul, .search-next, .search-scope, .search-clear {
+    animation: search-in var(--d-layout) var(--ease) backwards;
+  }
+  .history-terms svg { transition: rotate 420ms var(--ease-back), color var(--d-state); }
+  .history-terms[data-editing="true"] svg { rotate: 90deg; color: var(--accent); }
+  .search-field > svg { transition: scale 420ms var(--ease-back), color var(--d-state); }
+  .search-field:focus-within > svg { scale: 1.08; }
+  .search-book:focus-visible .cover { transform: translateY(-5px); }
+  .search-category:focus-visible > svg { transform: translate(-3px, -2px) rotate(-5deg); }
+  .search-more-tags {
+    transform-origin: top; transition: opacity var(--d-state), transform var(--d-layout) var(--ease), display var(--d-layout) allow-discrete;
+  }
+  .search-more-tags[hidden] { opacity: 0; transform: translateY(-6px) scaleY(.94); pointer-events: none; }
+  @starting-style {
+    .search-more-tags:not([hidden]) { opacity: 0; transform: translateY(-6px) scaleY(.94); }
+  }
 }
+@keyframes search-in { from { opacity: .2; translate: 0 6px; } }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .search-book:hover:not(:active) .cover { transform: translateY(-5px); }
   .search-category:hover:not(:active) > svg { transform: translate(-3px, -2px) rotate(-5deg); opacity: 1; }
@@ -196,14 +222,14 @@
 .search-tags .chip { max-width: 100%; overflow-wrap: anywhere; }
 @media (hover: hover) {
   .search-idle .chip:hover { background: var(--soft-2); color: var(--accent); }
-  .search-drop:hover svg { transform: scale(1.12); }
+  .search-drop:hover > svg { transform: scale(1.12); }
   .search-clear:hover svg { background: var(--accent); }
 }
 @media (prefers-reduced-motion: no-preference) {
   .search-field { transition: margin-right .32s var(--ease); }
   .search-box[data-apart="true"] .search-field { transition-duration: .5s; }
-  .search-box button svg, .search-field > svg { transition: color var(--d-state), transform 420ms var(--ease-back); }
-  .search-box button:active svg { transform: scale(.85); }
+  .search-box button > svg { transition: color var(--d-state), transform 420ms var(--ease-back); }
+  .search-box button:active > svg { transform: scale(.85); }
   .search-sources .source-chevron { transition: transform .42s var(--ease-back); }
   .search-sources a:is(:focus-visible, :hover) .source-chevron { transform: translateX(2px) rotate(180deg); }
 }

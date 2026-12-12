@@ -1,7 +1,7 @@
 // node scripts/perf/splash-elegance-test.mjs — real startup and CSS, no catalog or native client.
 import assert from 'node:assert/strict';
 import { randomInt } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -47,9 +47,10 @@ const server = await createServer({
 });
 
 async function check(browser, origin, mode) {
+  const reduced = mode === 'reduced' || mode === 'reduced-delayed';
   const page = await browser.newPage({
     viewport: { width: 390, height: 844 }, serviceWorkers: 'block',
-    reducedMotion: mode === 'reduced' ? 'reduce' : 'no-preference',
+    reducedMotion: reduced ? 'reduce' : 'no-preference',
   });
   page.setDefaultTimeout(6000);
   const errors = [];
@@ -63,9 +64,10 @@ async function check(browser, origin, mode) {
       hidden: { get: () => hidden },
       visibilityState: { get: () => hidden ? 'hidden' : 'visible' },
     });
-    window.reveal = () => {
-      hidden = false;
+    window.setHidden = value => {
+      hidden = value;
       document.dispatchEvent(new Event('visibilitychange'));
+      return performance.now();
     };
     new MutationObserver(() => {
       const splash = document.querySelector('.splash');
@@ -77,6 +79,7 @@ async function check(browser, origin, mode) {
   await page.goto(origin, { waitUntil: 'domcontentloaded' });
   const splash = page.locator('.splash');
   const running = page.locator('.splash[data-running]');
+  let backgroundMs = 0;
   await splash.waitFor({ state: 'attached' });
   if (mode === 'hidden') {
     await page.evaluate(() => window.release());
@@ -84,30 +87,51 @@ async function check(browser, origin, mode) {
     await page.waitForTimeout(3200);
     assert.equal(await splash.count(), 1, 'splash removed while hidden');
     assert.equal(await running.count(), 0, 'animation started while hidden');
-    await page.evaluate(() => window.reveal());
+    await page.evaluate(() => window.setHidden(false));
   } else {
     await page.waitForFunction(() => window.readyCalls > 0);
-    await page.waitForTimeout(mode === 'delayed' ? 3200 : 180);
+    await page.waitForTimeout(mode === 'delayed' ? 3200 : mode === 'reduced-delayed' ? 900 : 180);
     assert.equal(await splash.count(), 1, 'splash removed before appReady resolved');
     assert.equal(await running.count(), 0, 'animation started before appReady resolved');
+    assert.deepEqual(await splash.evaluate(el => ['.splash-symbol', '.splash-caption'].map(selector =>
+      getComputedStyle(el.querySelector(selector)).animationPlayState)), ['paused', 'paused'], 'brand animated before appReady');
     await page.evaluate(() => window.release());
   }
   await running.waitFor({ state: 'attached' });
+  if (mode === 'interrupted') {
+    await page.waitForFunction(() => performance.now() - window.started >= 700);
+    const hiddenAt = await page.evaluate(() => window.setHidden(true));
+    await page.waitForTimeout(3200);
+    assert.equal(await splash.count(), 1, 'splash finished in background');
+    assert.equal(await running.count(), 0, 'animation was not paused');
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('librarium.splash')), null);
+    backgroundMs = await page.evaluate(() => window.setHidden(false)) - hiddenAt;
+    await running.waitFor({ state: 'attached' });
+  }
+  if (mode === 'reduced-delayed') {
+    await page.waitForFunction(() => ['.splash-symbol', '.splash-caption'].every(selector => {
+      const el = document.querySelector(selector);
+      return el && +getComputedStyle(el).opacity > .9;
+    }));
+  }
   if (mode === 'hidden' || mode === 'delayed') {
     await page.waitForFunction(() => performance.now() - window.started >= 1500);
     assert.ok(await running.evaluate(el => +getComputedStyle(el).opacity >= .95 &&
       +getComputedStyle(el.querySelector('.splash-symbol')).opacity >= .95), 'splash faded too early');
-    if (mode === 'hidden') await page.screenshot({ path: 'release/verification/search-previews/splash.png' });
+    if (mode === 'hidden') {
+      mkdirSync('release/verification/search-previews', { recursive: true });
+      await page.screenshot({ path: 'release/verification/search-previews/splash.png' });
+    }
   }
   if (mode === 'skip') await page.locator('.splash-skip').click();
   await page.locator('#home').waitFor({ state: 'attached' });
-  const result = await page.evaluate(() => ({
-    ms: Math.round(window.finished - window.started), readyCalls: window.readyCalls,
+  const result = await page.evaluate(hiddenMs => ({
+    ms: Math.round(window.finished - window.started - hiddenMs), readyCalls: window.readyCalls,
     marker: sessionStorage.getItem('librarium.splash'),
-  }));
+  }), backgroundMs);
   assert.equal(result.readyCalls, 1, 'main and Splash must share one readiness promise');
   assert.equal(result.marker, '1');
-  const [min, max] = { skip: [0, 500], reduced: [350, 1000] }[mode] ?? [2500, 3400];
+  const [min, max] = reduced ? [350, 1000] : mode === 'skip' ? [0, 500] : [2500, 3400];
   assert.ok(result.ms >= min && result.ms <= max, `${mode} duration ${result.ms}ms`);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.evaluate(() => window.release());
@@ -126,7 +150,7 @@ try {
   browser = await chromium.launch({
     headless: true, executablePath: process.env.CHROME_PATH || (existsSync(chrome) ? chrome : undefined),
   });
-  for (const mode of ['hidden', 'delayed', 'skip', 'reduced']) await check(browser, origin, mode);
+  for (const mode of ['hidden', 'delayed', 'skip', 'reduced', 'reduced-delayed', 'interrupted']) await check(browser, origin, mode);
 } finally {
   await browser?.close();
   await server.close();

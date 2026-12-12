@@ -19,7 +19,7 @@ function paint(canvas, gl) {
   }
   gl.linkProgram(program);
   const parallel = gl.getExtension('KHR_parallel_shader_compile');
-  const touch = matchMedia('(pointer: coarse)').matches;
+  const touch = document.documentElement.classList.contains('ui-mobile') || matchMedia('(pointer: coarse)').matches;
   const fr = cappedRaf(touch ? 15 : 30);
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   const root = document.documentElement;

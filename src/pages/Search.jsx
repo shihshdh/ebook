@@ -7,7 +7,7 @@ import Icon from '../components/Icon.jsx';
 import { prepareSearch, searchBooks, useLibrary } from '../lib/library.js';
 import { useUIActions } from '../lib/ui.jsx';
 import { pressBook, warmIdle } from '../lib/glyph-warm.js';
-import { GlassSegments, SearchSurface } from '../components/GlassControls.jsx';
+import { GlassSegments, Refraction, SearchSurface } from '../components/GlassControls.jsx';
 import { useSources, searchSources } from '../lib/legado.js';
 import { usePageActive } from '../lib/pageActive.js';
 import { pool } from '../lib/pool.js';
@@ -296,6 +296,7 @@ function LibrarySearch({ visible, q, changeQuery, kind, setKind, submit, childre
         onClick={e => { if (!e.target.closest('button')) input.current?.focus(); }}>
         <SearchSurface apart={apart} />
         <div className="search-field">
+          <Refraction resizing />
           <Icon name="search" size={24} stroke={1.9} />
           {!q && kind !== 'all' &&
             <button type="button" className="search-scope" onClick={() => choose('all')} aria-label="取消类型筛选">
@@ -317,6 +318,7 @@ function LibrarySearch({ visible, q, changeQuery, kind, setKind, submit, childre
             aria-hidden={!apart} tabIndex={apart ? 0 : -1} title={`筛选${name}结果`} aria-label={`筛选${name}结果`}
             onMouseDown={e => e.preventDefault()} onClick={() => choose(id)}>
             <Icon name={id === 'comic' ? 'grid' : 'book'} size={24} stroke={1.75} />
+            <Refraction />
           </button>)}
       </form>
       <div className="search-sources num">{children}</div>

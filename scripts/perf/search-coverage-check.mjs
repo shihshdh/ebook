@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'vite';
+import sharp from 'sharp';
 
 const require = createRequire(import.meta.url);
 const bundled = join(homedir(), '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
@@ -22,6 +23,7 @@ const fixture = `
   import { PageActiveContext } from '/src/lib/pageActive.js';
   import { loadLibrary } from '/src/lib/library.js';
   import { trackPointerGlow } from '/src/lib/motion.js';
+  import '/src/lib/press.js';
   import Search from '/src/pages/Search.jsx';
   import BookSheet from '/src/components/BookSheet.jsx';
   import '/src/styles/tokens.css';
@@ -142,6 +144,20 @@ try {
     await page.screenshot({path:`${out}/idle-${width}.png`, scale:'css'});
     const drops = await box.locator('.search-drop').evaluateAll(els => els.map(el => el.getBoundingClientRect().toJSON()));
     assert(drops.every(r => r.width >= 44 && r.height >= 44) && drops[0].right < drops[1].left);
+    // 让光带从搜索页外侧经过。只检查画布存在会漏掉输入框把真实背景盖住的问题。
+    await page.locator('.search-box[data-glass-ready]').waitFor();
+    const sample = async color => {
+      await page.evaluate(color => {
+        document.getElementById('root').style.background = color;
+      }, color);
+      const field = await box.locator('.search-field').boundingBox();
+      const clip = { x: Math.round(field.x + field.width - 58), y: Math.round(field.y + field.height / 2 - 3), width: 14, height: 6 };
+      return (await sharp(await page.screenshot({ clip })).stats()).channels[0].mean;
+    };
+    const transmission = Math.round(await sample('#eef5ff') - await sample('#536f99'));
+    await page.evaluate(() => document.getElementById('root').style.removeProperty('background'));
+    console.log(width, 'search field red-channel difference', transmission);
+    assert(transmission > 28, 'Search field lost the live background');
     if (mobile) await comicDrop.tap();
     else {
       await input.press('Tab');
@@ -172,6 +188,26 @@ try {
       await tile.hover({ position: { x: 8, y: 8 } });
       await page.waitForFunction(() => document.querySelector('.search-category').style.getPropertyValue('--rim-angle'));
       assert.match(await tile.evaluate(el => getComputedStyle(el, '::after').backgroundImage), /conic-gradient/);
+      const r = await tile.boundingBox();
+      const angle = async x => {
+        await page.mouse.move(r.x + r.width / 2 + x, r.y + r.height - 12);
+        await page.waitForTimeout(85);
+        return tile.evaluate(el => parseFloat(el.style.getPropertyValue('--rim-angle')));
+      };
+      assert(Math.abs(await angle(3) - await angle(-3)) < 25, 'specular highlight spins at the lower edge');
+      await page.mouse.down();
+      await page.waitForFunction(() => Number(getComputedStyle(document.querySelector('.search-category')).scale) < .99);
+      await page.mouse.move(4,4);
+      await page.mouse.up();
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('.search-category')).scale === 'none');
+      assert.equal(await input.inputValue(), '');
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await tile.focus();
+      await page.keyboard.down('Space');
+      assert.equal(await tile.evaluate(el => getComputedStyle(el).scale), 'none');
+      await input.focus();
+      await page.keyboard.up('Space');
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
     }
     assert(await books.locator('img').evaluateAll(imgs => imgs.every(img => img.loading === 'eager')));
     if (mobile) {
@@ -219,6 +255,9 @@ try {
     assert.deepEqual(await calls(), []);
     await page.getByRole('button',{name:'全部 32 个'}).click();
     assert.equal(await page.locator('.search-tags button:not([aria-expanded])').count(),32);
+    await page.getByRole('button',{name:'收起',exact:true}).click();
+    await page.locator('.search-more-tags').waitFor({state:'hidden'});
+    assert.equal(await page.locator('.search-category').count(),6);
     await fill('星海');
     assert.equal(await page.locator('.search-idle').count(), 0);
     await page.waitForFunction(() => window.calls.length > 0);

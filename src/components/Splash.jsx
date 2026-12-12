@@ -19,30 +19,41 @@ export default function Splash({ onDone }) {
   };
   useLayoutEffect(() => {
     document.documentElement.removeAttribute('data-splash-boot');
-    let cancelled = false, timer, frame;
+    let cancelled = false, timer, frame, startedAt, remaining;
     const skip = e => { if (!e.repeat && !e.isComposing && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) finish(); };
     window.addEventListener('keydown', skip);
     // 窗口就绪、页面可见后再开始第一帧。隐藏期间不消耗动画和兜底时间。
-    const start = () => {
-      if (document.hidden || cancelled || done.current) return;
+    const syncVisibility = () => {
+      if (cancelled || done.current) return;
       cancelAnimationFrame(frame);
+      if (document.hidden) {
+        if (startedAt != null) {
+          clearTimeout(timer);
+          remaining = Math.max(0, remaining - (performance.now() - startedAt));
+          startedAt = null;
+          root.current.removeAttribute('data-running');
+        }
+        return;
+      }
+      if (startedAt != null) return;
       frame = requestAnimationFrame(() => {
         if (document.hidden || cancelled || done.current) return;
-        document.removeEventListener('visibilitychange', start);
+        startedAt = performance.now();
+        remaining ??= (prefersReduced() ? 500 : SPLASH_DURATION) + 120;
         root.current.setAttribute('data-running', '');
-        timer = setTimeout(finish, (prefersReduced() ? 500 : SPLASH_DURATION) + 120);
+        timer = setTimeout(finish, remaining);
       });
     };
     whenWindowReady().then(() => {
       if (cancelled) return;
-      document.addEventListener('visibilitychange', start);
-      start();
+      document.addEventListener('visibilitychange', syncVisibility);
+      syncVisibility();
     });
     return () => {
       cancelled = true;
       clearTimeout(timer);
       cancelAnimationFrame(frame);
-      document.removeEventListener('visibilitychange', start);
+      document.removeEventListener('visibilitychange', syncVisibility);
       window.removeEventListener('keydown', skip);
     };
   }, []);

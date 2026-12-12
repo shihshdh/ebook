@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { prefersReduced } from '../lib/motion.js';
 import { createPortal } from 'react-dom';
 import { browser, mobileOS, onBackButton, platform } from '../lib/native.js';
 import { feedbackDraft } from '../lib/feedback.js';
@@ -30,6 +31,14 @@ function FeedbackForm({ initial, trigger, setOpen }) {
   const [status, setStatus] = useState('');
   const [manual, setManual] = useState(false);
   const modal = useRef(null), title = useId();
+  const dismiss = useCallback(() => {
+    const dialog = modal.current;
+    if (!dialog || dialog.hasAttribute('data-closing')) return;
+    if (prefersReduced() || !dialog.animate) { setOpen(false); return; }
+    dialog.setAttribute('data-closing', '');
+    const fade = dialog.animate({ opacity: [1, 0] }, { duration: 240, easing: 'ease-in', fill: 'forwards' });
+    fade.onfinish = () => setOpen(false);
+  }, [setOpen]);
   const draft = feedbackDraft(topic, message, include ? environment : '');
   const empty = !message.trim();
   useEffect(() => {
@@ -44,7 +53,7 @@ function FeedbackForm({ initial, trigger, setOpen }) {
     }
     const root = document.documentElement;
     root.classList.add('feedback-open');
-    const off = onBackButton(() => { setOpen(false); return true; });
+    const off = onBackButton(() => { dismiss(); return true; });
     return () => {
       off();
       root.classList.remove('feedback-open');
@@ -52,7 +61,7 @@ function FeedbackForm({ initial, trigger, setOpen }) {
       dialog.close?.();
       opener?.focus({ preventScroll: true });
     };
-  }, [setOpen, trigger]);
+  }, [dismiss, trigger]);
 
   const reset = () => { setStatus(''); setManual(false); };
   const copy = async () => {
@@ -67,7 +76,7 @@ function FeedbackForm({ initial, trigger, setOpen }) {
   };
   const submit = async e => {
     e.preventDefault();
-    if (empty) return;
+    if (empty || modal.current?.hasAttribute('data-closing')) return;
     try {
       await browser.openExternal({ url: draft.url });
       setStatus(draft.needsPaste ? '请在 GitHub 粘贴正文，再确认发布。' : '请在 GitHub 核对内容，再确认发布。');
@@ -75,10 +84,10 @@ function FeedbackForm({ initial, trigger, setOpen }) {
   };
   const stop = e => e.stopPropagation();
   return <dialog ref={modal} className="feedback-dialog" aria-labelledby={title} aria-modal="true"
-    onCancel={e => { e.preventDefault(); setOpen(false); }}
+    onCancel={e => { e.preventDefault(); dismiss(); }}
     onKeyDown={e => {
       stop(e);
-      if (e.key === 'Escape' && !e.nativeEvent.isComposing) { e.preventDefault(); setOpen(false); }
+      if (e.key === 'Escape' && !e.nativeEvent.isComposing) { e.preventDefault(); dismiss(); }
       if (e.key === 'Tab' && !modal.current.showModal) {
         const items = modal.current.querySelectorAll('button:enabled, input:checked, textarea');
         const first = items[0], last = items[items.length - 1];
@@ -86,12 +95,12 @@ function FeedbackForm({ initial, trigger, setOpen }) {
         if (!e.shiftKey && e.target === last) { e.preventDefault(); first.focus(); }
       }
     }}
-    onClick={e => { stop(e); if (e.target === e.currentTarget) setOpen(false); }}
+    onClick={e => { stop(e); if (e.target === e.currentTarget) dismiss(); }}
     onTouchStart={stop} onTouchMove={stop} onTouchEnd={stop} onWheel={stop} onPointerDown={stop}>
     <form className="feedback-form" onSubmit={submit} onChange={reset}>
       <header>
         <h2 id={title}>意见反馈</h2>
-        <button type="button" className="btn btn-icon lg-glass" aria-label="关闭反馈" onClick={() => setOpen(false)}><Icon name="close" /></button>
+        <button type="button" className="btn btn-icon lg-glass" aria-label="关闭反馈" onClick={dismiss}><Icon name="close" /></button>
       </header>
       <div className="feedback-topics" role="radiogroup" aria-label="反馈类型" style={{ '--topic': Object.keys(topics).indexOf(topic) }}>
         {Object.keys(topics).map(key => <label key={key}>

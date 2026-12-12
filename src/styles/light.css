@@ -61,7 +61,7 @@ html.theme-fade, html.theme-fade * { transition: background-color .45s ease, col
 /* ---------- 首页 ---------- */
 [data-theme="light"] .hero-title { text-shadow: 0 10px 40px rgba(246, 248, 251, .9); }
 [data-theme="light"] .river-fallback { background: radial-gradient(40% 50% at 70% 55%, rgba(105, 165, 240, .28), transparent 70%), radial-gradient(30% 40% at 20% 30%, rgba(180, 196, 216, .3), transparent 70%); }
-[data-theme="light"] .page-river { background: var(--bg) !important; }
+[data-theme="light"] .page-river:not(.hero-river) { background: var(--bg); }
 [data-theme="light"] .page-river-still { background: radial-gradient(ellipse at 70% 48%, rgba(105, 165, 240, .3), transparent 45%) !important; }
 [data-theme="light"] .continue-card, [data-theme="light"] .result { background: rgba(255, 255, 255, .55); }
 @media (hover: hover) { [data-theme="light"] .continue-card:hover, [data-theme="light"] .result:hover { background: rgba(255, 255, 255, .85); border-color: rgba(24, 94, 190, .35); } }

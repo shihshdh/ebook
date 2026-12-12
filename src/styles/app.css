@@ -102,7 +102,6 @@
 .splash-unfold .splash-symbol { animation-name: splash-symbol-fade; }
 .splash-unfold .splash-left { animation: splash-open-left 2800ms cubic-bezier(.22,.7,.25,1) both; }
 .splash-unfold .splash-right { animation: splash-open-right 2800ms cubic-bezier(.22,.7,.25,1) both; }
-.splash:not([data-running]), .splash:not([data-running]) * { animation-play-state: paused; }
 @keyframes splash-surface { 0%, 74% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes splash-lift {
   0% { opacity: 0; transform: translate3d(0,12px,0); }
@@ -119,6 +118,8 @@
   .splash .splash-symbol, .splash-caption { animation: splash-reduced 400ms linear both; }
   .splash-unfold .splash-half { animation: none; }
 }
+/* 所有 animation 简写之后统一暂停，减少动态模式的书签也要等窗口可见。 */
+.splash:not([data-running]), .splash:not([data-running]) * { animation-play-state: paused; }
 
 /* ================= 轻提示 ================= */
 .toasts { position: fixed; left: 50%; bottom: calc(28px + var(--safe-b)); z-index: 120; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }

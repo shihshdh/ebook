@@ -1,6 +1,5 @@
 // Offline navigation regression. Real route links, local covers, no app boot.
 import assert from 'node:assert/strict';
-import { randomInt } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -32,7 +31,7 @@ const entry = `
 
 const server = await createServer({
   cacheDir: 'node_modules/.vite-glass-tab-check',
-  server: { host: '127.0.0.1', port: randomInt(49152, 65000), hmr: false },
+  server: { host: '127.0.0.1', port: 0, hmr: false },
   plugins: [{ name: 'glass-tabs-fixture', resolveId(id) { if (id === '/tabs.fixture.jsx') return id; },
     load(id) { if (id === '/tabs.fixture.jsx') return entry; } }]
 });
@@ -69,7 +68,15 @@ try {
   await page.evaluate(() => {
     const schedule = requestAnimationFrame;
     window.framesWhileHeld = 0;
-    window.requestAnimationFrame = fn => { framesWhileHeld++; return schedule(fn); };
+    const cancel = cancelAnimationFrame;
+    const pending = window.pendingFrames = new Set();
+    window.requestAnimationFrame = fn => {
+      framesWhileHeld++;
+      const id = schedule(now => { pending.delete(id); fn(now); });
+      pending.add(id);
+      return id;
+    };
+    window.cancelAnimationFrame = id => { pending.delete(id); cancel(id); };
   });
   await page.mouse.move(...first);
   await page.mouse.down();
@@ -77,9 +84,10 @@ try {
   await page.waitForSelector('.lg-tabbar[data-lifted] .lg-lens');
   await page.waitForFunction(() => {
     const same = window.previousFrames === framesWhileHeld;
+    window.quietSamples = same ? window.quietSamples + 1 : 0;
     window.previousFrames = framesWhileHeld;
-    return same && !!document.querySelector('.lg-tabbar[data-glass-moving]');
-  }, null, { polling: 160, timeout: 3500 });
+    return !pendingFrames.size && window.quietSamples >= 2 && !!document.querySelector('.lg-tabbar[data-glass-moving]');
+  }, null, { polling: 160, timeout: 8000 });
   await page.evaluate(() => { framesWhileHeld = 0; });
   await page.waitForTimeout(130);
   const idle = await page.evaluate(() => framesWhileHeld);

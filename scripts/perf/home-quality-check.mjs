@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { existsSync, mkdirSync } from 'node:fs';
+import sharp from 'sharp';
 import { createServer } from 'vite';
 
 const require = createRequire(import.meta.url);
@@ -34,6 +35,51 @@ const cases = [
   ['desktop', 1366, 900, false, 'light'], ['iphone', 402, 874, true, 'light'],
   ['android', 360, 800, true, 'dark'], ['small', 320, 740, true, 'light'], ['landscape', 844, 390, true, 'dark']
 ];
+
+// 只改最底层颜色，采样推荐卡顶部没有书封的区域。即使画布均在绘制，
+// 旧版书页实底和卡片快照也会遮掉光弧，合成像素几乎没有变化。
+async function checkThroughGlass(page) {
+  const card = await page.locator('.pick').boundingBox();
+  const clip = { x: Math.round(card.x + card.width / 2) - 8, y: Math.round(card.y) + 8, width: 16, height: 4 };
+  const sample = async color => {
+    const override = await page.addStyleTag({ content:
+      `.library-glass { background: ${color}; } .library-glass canvas { visibility: hidden; }` });
+    const shot = await page.screenshot({ clip, scale: 'css' });
+    await override.evaluate(style => style.remove());
+    const { channels: [r, g, b] } = await sharp(shot).stats();
+    return .2126 * r.mean + .7152 * g.mean + .0722 * b.mean;
+  };
+  const delta = Math.round(await sample('#fff') - await sample('#000'));
+  assert.ok(delta >= 20, 'glass background obstructed, luminance delta ' + delta);
+  return delta;
+}
+
+async function checkHomeMotion(page, reduced) {
+  const previous = page.getByRole('button', { name: '上一本', exact: true });
+  const next = page.getByRole('button', { name: '下一本', exact: true });
+  const stat = page.locator('.stat').first();
+  const offset = el => el.evaluate(async node => {
+    // 先结算焦点样式，再等本次过渡结束，避免把键盘行程与鼠标悬停混在一起。
+    getComputedStyle(node).translate;
+    await Promise.all(node.getAnimations().map(a => a.finished));
+    return getComputedStyle(node).translate;
+  });
+  await page.mouse.move(5, 5);
+  await previous.focus();
+  await page.keyboard.press('Tab');
+  assert.ok(await next.evaluate(el => el.matches(':focus-visible')));
+  assert.equal(await offset(next.locator('svg')), reduced ? 'none' : '2px');
+  await page.keyboard.press('Tab');
+  assert.ok(await stat.evaluate(el => el.matches(':focus-visible')));
+  assert.equal(await offset(stat.locator('small')), reduced ? 'none' : '0px -2px');
+  const box = await previous.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  assert.equal(await offset(previous.locator('svg')), reduced ? 'none' : '-4px');
+  await page.mouse.move(5, 5);
+  await page.mouse.up();
+  assert.equal(await offset(previous.locator('svg')), 'none');
+}
 
 async function checkTopbar(page) {
   const group = page.getByRole('group', { name: '账户与外观' });
@@ -147,14 +193,15 @@ try {
       }
       await page.waitForSelector('.hero-river canvas.is-live', { timeout: 8000 });
       await page.waitForLoadState('networkidle');
-      await page.waitForFunction(() => ['.hero-river canvas', '.pick', '.pick-body', '.hero-cta'].every(
+      await page.waitForSelector('.library-glass canvas[data-painted]');
+      await page.waitForFunction(() => ['.library-glass canvas', '.hero-river canvas', '.pick', '.pick-body', '.hero-cta'].every(
         selector => getComputedStyle(document.querySelector(selector)).opacity === '1'));
       await page.locator('.pick[data-glass-ready]').waitFor({ timeout: 12000 });
       await page.locator('.hero-cta .btn-gold[data-glass-ready]').waitFor({ timeout: 12000 });
       await page.locator(mobile ? '.lg-tabbar' : '.topnav').waitFor();
       const metrics = await page.evaluate(() => {
         const river = document.querySelector('.hero-river canvas');
-        const pick = document.querySelector('.pick');
+        const riverBg = getComputedStyle(river.parentElement).backgroundColor;
         const foreground = getComputedStyle(document.querySelector('.hero-cta .btn-gold')).color;
         const rgb = s => s.match(/[\d.]+/g).map(Number);
         const lum = c => c.slice(0,3).map(v => v / 255).map(n => n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4)
@@ -166,17 +213,20 @@ try {
         const a = lum(rgb(foreground)), b = lum(Array.from(color));
         const contrast = ((Math.max(a,b)+.05)/(Math.min(a,b)+.05)).toFixed(2);
         const title = getComputedStyle(document.querySelector('.hero-title'));
-        return { contrast, pixelRatio: river.width / river.clientWidth, glass: document.querySelectorAll('.hero [data-glass-ready]').length, title: title.fontFamily,
+        return { contrast, riverBg, pixelRatio: river.width / river.clientWidth, glass: document.querySelectorAll('.hero [data-glass-ready]').length, title: title.fontFamily,
           overflow: document.documentElement.scrollWidth > innerWidth + 1 };
       });
       assert(+metrics.contrast >= 4.5, name + ' button contrast ' + metrics.contrast);
+      assert.equal(metrics.riverBg, 'rgba(0, 0, 0, 0)', name + ' page river backdrop');
       assert.equal(metrics.pixelRatio, mobile ? 2 : 1, name);
       assert.equal(metrics.glass, 4, name);
       assert.match(metrics.title, mobile ? /-apple-system|PingFang|system-ui/i : /Noto Serif|Songti/i, name);
       if (mobile) assert.doesNotMatch(metrics.title, /Noto Serif|Songti/i, name);
       assert.equal(metrics.overflow, false, name);
       await page.screenshot({ path: output + '/' + name + '.png', scale: 'css' });
+      metrics.throughGlass = await checkThroughGlass(page);
       if (name === 'desktop') {
+        await checkHomeMotion(page, false);
         const link = page.locator('.topnav a[href="/shelf"]');
         const bounds = await link.boundingBox();
         await page.mouse.move(bounds.x + 12, bounds.y + 15);
@@ -206,6 +256,7 @@ try {
       }
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.waitForSelector('.hero-river canvas:not(.is-live)', { state: 'attached' });
+      if (name === 'desktop') await checkHomeMotion(page, true);
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       await page.waitForSelector('.hero-river canvas.is-live');
       if (name === 'desktop') {

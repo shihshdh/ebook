@@ -45,8 +45,8 @@ export default function AccountMenu() {
         aria-label={`账户：${current.name}`} title={`账户：${current.name}`}>
         <MenuAvatar account={current} />
       </button>
-      {open && (
-        <div className="acct-pop glass-dense" role="menu" id={menuId} aria-label="账户" onKeyDown={e => {
+      <div className="acct-pop glass-dense" role="menu" id={menuId} aria-label="账户"
+        inert={open ? undefined : ''} onKeyDown={e => {
           const items = [...e.currentTarget.querySelectorAll('[role^="menuitem"]')];
           const i = items.indexOf(e.target);
           const next = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: items.length - 1 }[e.key];
@@ -54,23 +54,22 @@ export default function AccountMenu() {
           e.preventDefault();
           items[(next + items.length) % items.length].focus();
         }}>
-          <p className="acct-pop-title">账户</p>
-          <ul role="presentation">
-            {list.map(a => (
-              <li key={a.id} role="presentation">
-                <button role="menuitemradio" tabIndex={-1} aria-checked={a.id === current.id} className={a.id === current.id ? 'on' : ''}
-                  onClick={() => { if (a.id !== current.id) switchAccount(a.id); else dismiss(); }}>
-                  <MenuAvatar account={a} />
-                  <span>{a.name}</span>
-                  {a.pin && <Icon name="lock" size={13} />}
-                  {a.id === current.id && <Icon name="check" size={16} />}
-                </button>
-              </li>
-            ))}
-          </ul>
-          <Link to="/plugins#account" role="menuitem" tabIndex={-1} className="acct-pop-link" onClick={() => setOpen(false)}><Icon name="user" size={18} />管理账户、导出备份<Icon name="back" size={16} /></Link>
-        </div>
-      )}
+        <p className="acct-pop-title">账户</p>
+        <ul role="presentation">
+          {list.map(a => (
+            <li key={a.id} role="presentation">
+              <button role="menuitemradio" tabIndex={-1} aria-checked={a.id === current.id} className={a.id === current.id ? 'on' : ''}
+                onClick={() => { if (a.id !== current.id) switchAccount(a.id); else dismiss(); }}>
+                <MenuAvatar account={a} />
+                <span>{a.name}</span>
+                {a.pin && <Icon name="lock" size={13} />}
+                {a.id === current.id && <Icon name="check" size={16} className="acct-checkmark" />}
+              </button>
+            </li>
+          ))}
+        </ul>
+        <Link to="/plugins#account" role="menuitem" tabIndex={-1} className="acct-pop-link" onClick={() => setOpen(false)}><Icon name="user" size={18} />管理账户、导出备份<Icon name="back" size={16} /></Link>
+      </div>
     </div>
   );
 }

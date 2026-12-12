@@ -6,8 +6,8 @@
 //
 // 节奏照着原生列表：按住 PRESS_DELAY 才压下去——一划就滚的手势不会先压一下再弹回（滚动时卡片闪一下）；
 // 快速点一下（还没到 PRESS_DELAY 就抬手）补一个「压下—回弹」，照样有反馈；手指移动超过 SLOP、浏览器接管滚动（pointercancel）就松开。
-// 只在触屏上装；电脑有悬停效果，不变。
-import { isTouch, prefersReduced } from './motion.js';
+// 手机用 CSS 接管触控反馈，鼠标和键盘只处理没有自带弹簧的控件。
+import { prefersReduced } from './motion.js';
 import { mobileUI, haptic, prepareHaptic } from './native.js';
 
 // Feedback starts on contact; activation still belongs to the normal click.
@@ -50,13 +50,20 @@ export function installIOSPress(root = window) {
   root.addEventListener('pointerdown', tick, { capture: true, passive: true });
   root.addEventListener('click', tick, { capture: true, passive: true });
   for (const [type, handler] of Object.entries(events)) root.addEventListener(type, handler, { capture: true, passive: true });
-  return () => { clear(); for (const [type, handler] of Object.entries(events)) root.removeEventListener(type, handler, true); };
+  return () => {
+    clear();
+    root.removeEventListener('pointerdown', tick, true);
+    root.removeEventListener('click', tick, true);
+    for (const [type, handler] of Object.entries(events)) root.removeEventListener(type, handler, true);
+  };
 }
 
 const PRESSABLE = [
   '.mw-tile', '.result', '.rank li button', '.illus-card', '.fresh-card', '.starter-list button', '.pick-cover',
   '.sp-rec-list button', '.sp-note-list button', '.sp-cover', '.continue-card', '.shelf-cover', '.world-card',
-  '.rss-card', '.rss-item', '.chip', '.ff-card', '.ws-cap', '.ws-all',
+  '.rss-card', '.rss-item', '.chip', '.ff-card', '.ws-cap', '.ws-all', '.cx-card', '.stat', '.pick-actions button',
+  '.search-book', '.search-category', '.search-action', '.search-sources a', '.bs-fold-toggle', '.bs-badge',
+  '.remote-errors summary',
 ].join(',');
 const SCALE = .97;
 const PRESS_DELAY = 80;   // ms
@@ -82,17 +89,29 @@ function release(quick) {
 }
 
 function install() {
-  addEventListener('pointerdown', (e) => {
-    if (e.pointerType !== 'touch' || !e.isPrimary) return;
+  const start = (e, key) => {
     release(false);
-    const el = e.target.closest?.(PRESSABLE);
-    if (!el || el.disabled || el.closest('[aria-disabled="true"]')) return;
-    const c = cur = { el, id: e.pointerId, x: e.clientX, y: e.clientY, anim: null };
-    c.timer = setTimeout(() => {
+    if (prefersReduced()) return;
+    const el = e.target.closest?.('button, a[href], summary, [role="button"], .mw-tile');
+    if (!el?.matches(PRESSABLE) || el.disabled || el.closest('[inert], [aria-disabled="true"], .reader2, .lg-tabbar')) return;
+    const c = cur = { el, key, id: e.pointerId, x: e.clientX, y: e.clientY, anim: null };
+    const down = () => {
       if (cur !== c) return;
       c.anim = el.animate([{ scale: '1' }, { scale: String(SCALE) }], { duration: DOWN, easing: EASE, fill: 'forwards' });
-    }, PRESS_DELAY);
+    };
+    if (e.pointerType === 'touch') c.timer = setTimeout(down, PRESS_DELAY);
+    else down();
+  };
+  addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || !e.isPrimary || (e.pointerType === 'touch' && mobileUI)) return;
+    start(e);
   }, { capture: true, passive: true });
+  addEventListener('keydown', e => {
+    if (!e.repeat && !e.isComposing && (e.key === ' ' || e.key === 'Enter')) start(e, e.key);
+  }, true);
+  addEventListener('keyup', e => { if (cur?.key === e.key) release(true); }, true);
+  addEventListener('focusout', e => { if (cur?.key && cur.el === e.target) release(false); }, true);
+  for (const event of ['blur', 'pagehide']) addEventListener(event, () => release(false));
   addEventListener('pointermove', (e) => {
     if (!cur || e.pointerId !== cur.id) return;
     if (Math.abs(e.clientX - cur.x) > SLOP || Math.abs(e.clientY - cur.y) > SLOP) release(false);
@@ -101,7 +120,8 @@ function install() {
   addEventListener('pointercancel', () => release(false), { capture: true, passive: true });
 }
 
-if (typeof window !== 'undefined' && isTouch()) {
+if (typeof window !== 'undefined') {
+  // Android WebView 接有鼠标时也会收到触摸事件，按实际 pointerType 分流。
   if (mobileUI) installIOSPress();
-  else if (!prefersReduced()) install();
+  install();
 }

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { PICKS, WORLDS, pickList } from '../lib/library.js';
 import { pressBook } from '../lib/glyph-warm.js';
 import { curatedCover } from '../lib/curated-covers.js';
+import { prefersReduced } from '../lib/motion.js';
 import { useUIActions } from '../lib/ui.jsx';
 import Cover from './Cover.jsx';
 import Icon from './Icon.jsx';
@@ -29,7 +30,11 @@ function BookStrip({ books, offset, next }) {
     <section className="search-books" aria-label="书库精选">
       <div className="section-head">
         <h3>书库精选</h3>
-        {books.length > BATCH && <button type="button" className="search-action" onClick={next}>
+        {books.length > BATCH && <button type="button" className="search-action" onClick={e => {
+          if (!prefersReduced())
+            e.currentTarget.querySelector('svg')?.animate([{ rotate: '0deg' }, { rotate: '360deg' }], { duration: 580, easing: 'cubic-bezier(.22,.8,.3,1)' });
+          next();
+        }}>
           <Icon name="refresh" size={17} stroke={1.9} />换一批
         </button>}
       </div>
@@ -68,9 +73,8 @@ function RecentSearches({ history, forget, choose }) {
       <div className="history-terms" data-editing={editing}>
         {history.map(h => <button type="button" className="chip" key={h} title={h}
           aria-label={editing ? `删除记录：${h}` : h} onClick={() => editing ? forget(h) : choose(h)}>
-          {!editing && <Icon name="clock" size={16} />}
+          <Icon name={editing ? 'close' : 'clock'} size={16} />
           <span>{h}</span>
-          {editing && <Icon name="close" size={16} stroke={2.2} />}
         </button>)}
       </div>
     </section>
@@ -100,17 +104,18 @@ const scenes = {
 
 function Categories({ tags, expanded, toggle, choose }) {
   const { featured, rest } = useMemo(() => topics(tags), [tags]);
+  const [visited, setVisited] = useState(false);
   return (
     <section className="search-tags" aria-label="分类浏览">
       <div className="section-head">
         <h3>分类浏览</h3>
-        {rest.length > 0 && <button type="button" className="search-action" aria-expanded={expanded} onClick={toggle}>
+        {rest.length > 0 && <button type="button" className="search-action" aria-expanded={expanded} onClick={() => { setVisited(true); toggle(); }}>
           {expanded ? '收起' : `全部 ${tags.length} 个`}<Icon name="back" size={15} stroke={2} />
         </button>}
       </div>
       <div className="search-categories">
-        {featured.map(({ tag, count, id }) =>
-          <button type="button" className="search-category" key={tag} onClick={() => choose(tag, true)}>
+        {featured.map(({ tag, count, id }, i) =>
+          <button type="button" className="search-category" key={tag} style={{ '--i': i }} onClick={() => choose(tag, true)}>
             <Refraction />
             <svg width="104" height="90" viewBox="0 0 104 90" aria-hidden="true" fill="none" stroke="currentColor"
               strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -120,10 +125,10 @@ function Categories({ tags, expanded, toggle, choose }) {
             <small className="num">{count.toLocaleString()} 本</small>
           </button>)}
       </div>
-      {expanded && <div className="chips-wrap">{rest.map(([tag, count]) =>
+      {(expanded || visited) && rest.length > 0 && <div className="search-more-tags" hidden={!expanded}><div className="chips-wrap">{rest.map(([tag, count]) =>
         <button type="button" className="chip" key={tag} onClick={() => choose(tag, true)}>
           {tag}<span className="chip-count num">{count}</span>
-        </button>)}</div>}
+        </button>)}</div></div>}
     </section>
   );
 }

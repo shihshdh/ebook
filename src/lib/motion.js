@@ -95,13 +95,13 @@ export function trackPointerGlow(root = document) {
     big.set(el, { v, at: now });
     return v;
   };
-  let lit;
+  let lit, angle;
   function reset() {
     for (const name of ['--pointer-x', '--pointer-y', '--rim-angle']) lit?.style.removeProperty(name);
-    lit = null;
+    lit = angle = null;
   }
   const move = throttleFrames(e => {
-    const el = e.target.closest?.('.glass, .glass-dense, .world-card, .search-category, .result, .rss-item, .continue-card, .search-idle .chip, .feedback-form');
+    const el = e.target.closest?.('.glass, .glass-dense, .world-card, .search-category, .result, .rss-item, .continue-card, .search-idle .chip, .feedback-form, .acct-current, .acct-box, .bs-item, .bs-fold, .netdiag-group, .plugin-facts div, .cs-catalog');
     if (lit !== el) reset();
     if (!el || isBig(el) || prefersReduced()) return;
     lit = el;
@@ -109,11 +109,15 @@ export function trackPointerGlow(root = document) {
     const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
     el.style.setProperty('--pointer-x', `${x * 100}%`);
     el.style.setProperty('--pointer-y', `${y * 100}%`);
-    el.style.setProperty('--rim-angle', `${Math.round(Math.atan2(x - .5, .5 - y) * 180 / Math.PI)}deg`);
-  });
+    // 穿过下方的 ±180° 时走短弧，光点不会突然反向绕整圈。
+    const next = Math.round(Math.atan2(x - .5, .5 - y) * 180 / Math.PI);
+    angle = next + Math.round(((angle ?? 315) - next) / 360) * 360;
+    el.style.setProperty('--rim-angle', `${angle}deg`);
+  }, 60);
+  const leave = () => { move.cancel(); reset(); };
   root.addEventListener('pointermove', move, { passive: true });
-  root.addEventListener('pointerleave', reset);
-  return () => { root.removeEventListener('pointermove', move); root.removeEventListener('pointerleave', reset); move.cancel(); reset(); };
+  root.addEventListener('pointerleave', leave);
+  return () => { root.removeEventListener('pointermove', move); root.removeEventListener('pointerleave', leave); leave(); };
 }
 
 /** 稳定的字符串哈希（封面配色、粒子种子都用它） */

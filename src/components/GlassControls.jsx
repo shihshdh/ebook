@@ -25,8 +25,8 @@ const useStatic = () => useSyncExternalStore(subscribe, () =>
   motion.matches || opaque.matches || document.documentElement.matches('.a11y-solid, .a11y-contrast'));
 
 // Pixel Reconstruction · GlassSurface。把折射层放在文字后面，保留原生按钮和手势。
-// 只给数量固定的导航和分类入口做位移贴图，滚动长列表不用逐项生成贴图。
-export function Refraction() {
+// 只给数量固定的导航、搜索框和分类入口做贴图，滚动长列表不用逐项生成贴图。
+export function Refraction({ resizing = false }) {
   const element = useRef(null);
   const id = 'lens-' + useId().replace(/[^a-zA-Z0-9]/g, '');
   const disabled = useStatic();
@@ -34,16 +34,25 @@ export function Refraction() {
   useEffect(() => {
     if (disabled || !supportsRefraction()) return;
     const host = element.current.parentElement;
-    const observer = new ResizeObserver(() => {
+    let timer, measured = false;
+    const measure = () => {
       const w = host.offsetWidth, h = host.offsetHeight;
       if (!w || !h) return;
       const r = Math.min(h / 2, parseFloat(getComputedStyle(host).borderTopLeftRadius) || h / 2);
       const lens = lensMap(w, h, 'bar', { radius: r, bezel: Math.min(h * .42, r * 1.2 + 4) });
       if (lens) setMap({ ...lens, w, h });
+      measured = true;
+    };
+    const observer = new ResizeObserver(() => {
+      // 水滴分合时输入框的宽度逐帧变化。过渡期间让系统合成磨砂，停稳后再生成精确贴图。
+      if (!resizing || !measured) { measure(); return; }
+      clearTimeout(timer);
+      setMap(null);
+      timer = setTimeout(measure, 90);
     });
     observer.observe(host);
-    return () => observer.disconnect();
-  }, [disabled]);
+    return () => { observer.disconnect(); clearTimeout(timer); };
+  }, [disabled, resizing]);
   if (disabled) return null;
   const filter = map && `url(#${id}) blur(2.5px) saturate(1.75) brightness(1.04)`;
   return <span ref={element} className="surface-glass" aria-hidden="true" data-glass-skip=""
