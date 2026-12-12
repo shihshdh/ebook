@@ -1,65 +1,68 @@
-# EBOOK · iPhone 界面图集
+# EBOOK · iPhone 阅读图集
 
-[项目首页](../README.md) · [其他平台截图](SCREENSHOTS.md) · [iOS 构建与巡检](BUILD.md#iphone)
+[项目首页](../README.md) · [轻小说](#轻小说) · [正文与排版](#正文与排版) · [漫画](#漫画) · [截图说明](#截图说明)
 
-这组图展示 [`b8d1977`](https://github.com/shihshdh/ebook/commit/b8d19771f330467a0e3c93bd0a3a24dbbc3b044f) 的界面。点击图片可查看完整的 1206 × 2622 像素画面。**本页没有真机截图。**
+## 轻小说
 
-## iPhone 16 Pro 模拟器
+### 首页 · 续读与推荐
 
-以下六张来自 [iOS 巡检第 47 次运行](https://github.com/shihshdh/ebook/actions/runs/49002880577) 中通过的 `tour (16pro-dark)` 任务。首轮拖动发生在切换到系统深色外观之前，因此第二张图是浅色。截图保留了模拟器的系统栏和灵动岛。
+打开《潮汐来信》，从上次离开的地方接着读。左右滑过封面，就能翻到下一本推荐。
 
-### 首页与底部导航
-
-首页背景延伸到状态栏。按住底栏向右拖动时，玻璃选中框跟随手指移动。右图截在松手之前，首页内容仍然可见。
-
-| 首页 · 深色推荐 | 底部导航 · 拖向书架 |
+| 继续阅读《潮汐来信》 · 浅色 | 今日推荐《星轨列车》 · 深色 |
 | --- | --- |
-| [![首页 · 深色推荐](screenshots/iphone/sim-home.webp)](screenshots/iphone/sim-home.webp) | [![底部导航 · 拖向书架](screenshots/iphone/sim-tabs.webp)](screenshots/iphone/sim-tabs.webp) |
+| [![继续阅读《潮汐来信》 · 浅色](screenshots/iphone/browser-home.webp)](screenshots/iphone/browser-home.webp) | [![今日推荐《星轨列车》 · 深色](screenshots/iphone/browser-stars.webp)](screenshots/iphone/browser-stars.webp) |
 
-### 探索与选章
+### 探索与书架
 
-在探索页切换到漫画，按题材浏览。点开作品后，可在详情面板里选择章节或加入书架。
+从题材分类找新书，或在「我的书」里按阅读时间排序，也可以直接搜索书名和作者。
 
-| 探索 · 漫画分类 | 作品详情 · 章节列表 |
+| 探索 · 轻小说分类 | 书架 · 六本插画封面 |
 | --- | --- |
-| [![探索 · 漫画分类](screenshots/iphone/sim-explore.webp)](screenshots/iphone/sim-explore.webp) | [![作品详情 · 章节列表](screenshots/iphone/sim-chapters.webp)](screenshots/iphone/sim-chapters.webp) |
+| [![探索 · 轻小说分类](screenshots/iphone/browser-explore.webp)](screenshots/iphone/browser-explore.webp) | [![书架 · 六本插画封面](screenshots/iphone/browser-library.webp)](screenshots/iphone/browser-library.webp) |
 
-### 漫画阅读与续读
+### 搜索与详情
 
-左图是纵向连续阅读，点按画面中央可以切换工具栏。右图显示翻到第六页后回到书架的续读入口。
+搜索支持书名、作者、别名和编号。点开封面，简介、标签和分卷列表会一起展开。
 
-| 漫画 · 连续阅读 | 书架 · 继续阅读 |
+| 搜索 · 最近搜过与书库精选 | 详情 · 《潮汐来信》第一卷 |
 | --- | --- |
-| [![漫画 · 连续阅读](screenshots/iphone/sim-comic.webp)](screenshots/iphone/sim-comic.webp) | [![书架 · 继续阅读](screenshots/iphone/sim-shelf.webp)](screenshots/iphone/sim-shelf.webp) |
+| [![搜索 · 最近搜过与书库精选](screenshots/iphone/browser-search.webp)](screenshots/iphone/browser-search.webp) | [![详情 · 《潮汐来信》第一卷](screenshots/iphone/browser-detail.webp)](screenshots/iphone/browser-detail.webp) |
 
-## 浏览器模拟 iPhone 视口
+### 阅读记录与换书
 
-以下六张来自 Windows 上的 Chrome。Playwright 使用 402 × 874 CSS 像素的触摸视口、3 倍像素密度和模拟安全区，加载本地离线构建。浏览器没有绘制 iOS 系统图标，字体和玻璃效果也可能与 WKWebView 有差别。
-
-### 首页与搜索
-
-首页展示本地导入的《山水小品选》。搜索页的最近记录、书库精选和分类入口都使用本地样本。
-
-| 首页 · 上次读到的位置 | 搜索 · 历史与分类 |
+| 书架 · 续读进度和本周阅读时间 | 首页 · 滑到《春日倒计时》 |
 | --- | --- |
-| [![首页 · 上次读到的位置](screenshots/iphone/browser-home.webp)](screenshots/iphone/browser-home.webp) | [![搜索 · 历史与分类](screenshots/iphone/browser-search.webp)](screenshots/iphone/browser-search.webp) |
+| [![书架 · 续读进度和本周阅读时间](screenshots/iphone/browser-shelf.webp)](screenshots/iphone/browser-shelf.webp) | [![首页 · 滑到《春日倒计时》](screenshots/iphone/browser-spring.webp)](screenshots/iphone/browser-spring.webp) |
 
-### 正文与目录
+## 正文与排版
 
-《桃花源记》以纸白主题排版。打开目录后，蓝色高亮标出当前篇目。
+> 邮局关门前的最后一分钟，我收到了一封寄给明天的信。
 
-| 正文 · 桃花源记 | 目录 · 当前篇目 |
+| 《潮汐来信》 · 海风送来的信 | 目录 · 跳转到其他章节 |
 | --- | --- |
-| [![正文 · 桃花源记](screenshots/iphone/browser-reading.webp)](screenshots/iphone/browser-reading.webp) | [![目录 · 当前篇目](screenshots/iphone/browser-toc.webp)](screenshots/iphone/browser-toc.webp) |
+| [![《潮汐来信》 · 海风送来的信](screenshots/iphone/browser-reading.webp)](screenshots/iphone/browser-reading.webp) | [![目录 · 跳转到其他章节](screenshots/iphone/browser-toc.webp)](screenshots/iphone/browser-toc.webp) |
 
-### 字体与纸张
-
-| 字体 · 字号、行距与翻页方式 | 纸张 · 阅读主题 |
+| 字体 · 字号、行距与翻页方式 | 纸张 · 夜读、纸白、羊皮与纯黑 |
 | --- | --- |
-| [![字体 · 字号、行距与翻页方式](screenshots/iphone/browser-font.webp)](screenshots/iphone/browser-font.webp) | [![纸张 · 阅读主题](screenshots/iphone/browser-paper.webp)](screenshots/iphone/browser-paper.webp) |
+| [![字体 · 字号、行距与翻页方式](screenshots/iphone/browser-font.webp)](screenshots/iphone/browser-font.webp) | [![纸张 · 夜读、纸白、羊皮与纯黑](screenshots/iphone/browser-paper.webp)](screenshots/iphone/browser-paper.webp) |
 
-## 截图来源
+以上为 **Chrome 浏览器模拟 iPhone 视口**，使用本地离线构建。没有叠加系统图标或设备外框。
 
-- 两组图均使用项目的[离线测试构建](../scripts/ios-tour-fixture.mjs)。模拟器的操作步骤见[巡检脚本](../scripts/ios-tour.mjs)。书目数量、搜索词和阅读进度仅用于演示。
-- 漫画中的几何书封和带页码的画面由测试脚本用 Canvas 绘制。书名用作测试标签。文字书衣由应用根据书名生成，正文取自公版古文。
-- 图片由完整截图转为 WebP，去除了文件元数据，保留原始尺寸。
+## 漫画
+
+以下四张为 **iPhone 16 Pro 模拟器**截图。保留系统状态栏和灵动岛区域。测试书名用作标签，封面和带页码的画面由本地脚本绘制。
+
+| 探索 · 漫画分类 | 详情 · 章节列表 |
+| --- | --- |
+| [![探索 · 漫画分类](screenshots/iphone/sim-explore.webp)](screenshots/iphone/sim-explore.webp) | [![详情 · 章节列表](screenshots/iphone/sim-chapters.webp)](screenshots/iphone/sim-chapters.webp) |
+
+| 阅读 · 纵向连续翻看 | 书架 · 回到第六页 |
+| --- | --- |
+| [![阅读 · 纵向连续翻看](screenshots/iphone/sim-comic.webp)](screenshots/iphone/sim-comic.webp) | [![书架 · 回到第六页](screenshots/iphone/sim-shelf.webp)](screenshots/iphone/sim-shelf.webp) |
+
+## 截图说明
+
+- 页面取自 [`b8d1977`](https://github.com/shihshdh/ebook/commit/b8d19771f330467a0e3c93bd0a3a24dbbc3b044f) 的[离线测试构建](../scripts/ios-tour-fixture.mjs)。点击图片可查看 1206 × 2622 像素的完整截图。**本页没有真机截图。**
+- 轻小说与正文使用 Windows 上的 Chrome，通过 Playwright 模拟 402 × 874 的触摸视口、3 倍像素密度和安全区。玻璃效果和字体可能与 iOS 的 WKWebView 有差别。
+- 六本轻小说为演示书目。封面插画由内置 image_gen 生成，书名和作者名为样本排版。《潮汐来信》使用原创试读片段。封面、书目信息和阅读记录在截图前载入测试书库，由应用渲染。搜索词、来源数量和进度仅反映离线样本。
+- 漫画图片来自 [iOS 第 47 次巡检](https://github.com/shihshdh/ebook/actions/runs/49002880577) 通过的 `tour (16pro-dark)` 任务。操作步骤见[模拟器巡检脚本](../scripts/ios-tour.mjs)。
