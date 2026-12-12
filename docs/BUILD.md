@@ -19,7 +19,7 @@ npm run dev        # http://localhost:5180
 双击 `打包桌面版.bat`，或者运行 `npm run desktop:build`。
 
 - 产物：`src-tauri/target/release/bundle/nsis/EBOOK_<版本>_x64-setup.exe`，复制一份到项目根的 `release/`。
-- `src-tauri/target` 是指向 `D:\DevCache\librarium-target` 的链接（Rust 编译产物有几个 G，不放桌面）。
+- Rust 编译产物会占用数 GB 空间。若本地将 `src-tauri/target` 链接到其他目录，按链接指向的位置检查构建产物。
 - 安装包按当前用户安装，不需要管理员权限；内部包标识是 `app.librarium.reader`。升级前先关掉正在运行的 EBOOK。
 - 需要：Rust（MSVC 工具链）、Visual Studio C++ Build Tools。系统没有 WebView2 时，安装器会自动下载。
 
@@ -42,8 +42,9 @@ iOS 工程在 `ios/App`，最低 iOS 15。原生插件 `EbookNative.swift` 负�
 ### 构建（不需要 Mac）
 
 - GitHub Actions 的 iOS 构建（`.github/workflows/ios.yml`）：往 `codex/ios-personal` 分支推送 `src/`、`ios/`、`public/` 等改动时自动运行，也可以手动触发。用的是标准 macOS runner，不需要 Apple 账号、证书或仓库密钥。
-- 流程：平台测试（`node --test scripts/ios-platform-test.mjs`）→ `npm run ios:build`，云端 Xcode 编译真机 arm64 Release，打成未签名 IPA → 在 iPhone 模拟器上冷启动，检查进程存活并截图。
-- 产物：Actions 附件 `EBOOK-iOS-unsigned`（`EBOOK_<版本>_ios-unsigned.ipa` 和 `.sha256`，保留 30 天）；模拟器首屏截图在附件 `EBOOK-iOS-smoke` 里，在 Windows 上想看真 iOS 渲染（毛玻璃、系统字体），就看这张。
+- 平台与漫画回归测试通过后，`npm run ios:build` 用 Xcode 编译真机 arm64 Release。Actions 附件 `EBOOK-iOS-unsigned` 包含未签名 IPA 和对应的 `.sha256`，保留 30 天。
+- 正式包上传后，`scripts/smoke-ios.sh` 用离线夹具单独构建模拟器调试版。`EBOOK-iOS-smoke` 包含冷启动截图、进程列表和原生桥自检结果。
+- 界面巡检与打包并行，覆盖 iPhone SE、16 Pro、16 Pro Max 和 16 Pro 深色模式。每组截图与 `tour.json` 放在对应的 `EBOOK-iOS-tour-<设备>` 附件中，保留 14 天。可在[界面图集](SCREENSHOTS.md#iphone-16-pro-模拟器截图)查看一张 16 Pro 的探索页截图。
 - 有 Mac 时也可以本地打：`npm ci`，然后 `npm run ios:build`（需要 Xcode、命令行工具和 CocoaPods）。
 - 这是**未签名包**，不能直接点开安装，也不是 App Store / TestFlight 包。安装步骤见 README 的「iPhone 安装」。
 
