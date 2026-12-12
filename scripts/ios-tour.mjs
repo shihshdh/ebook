@@ -114,7 +114,18 @@ const readerChrome = async () => step('comic-reader-chrome', `
   return !!await until(() => $('.comic-reader2.is-open .rd-bottom.show .rd-dock'), 3000);`);
 const home = async () => step('home', `location.hash = '#/'; scrollTo(0,0);
   if (!matchMedia('(prefers-color-scheme: ' + document.documentElement.dataset.theme + ')').matches) throw Error('模拟器系统外观未生效');
-  return await until(() => $('.route.is-active .home .hero-cta') && document.documentElement.dataset.theme);`);
+  const glass = await until(() => $('.route.is-active .home .feature-label') && $('.library-glass'));
+  const edge = $('.ios-edge-top');
+  if (!glass || !edge || $('.status-veil') || !await until(() => getComputedStyle(edge).opacity === '0', 3000))
+    throw Error('页首玻璃被状态栏遮挡');
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:fixed;visibility:hidden;padding-top:var(--safe-t)';
+  document.body.append(probe);
+  const safe = parseFloat(getComputedStyle(probe).paddingTop);
+  probe.remove();
+  if (glass.getBoundingClientRect().top !== 0 || $('.route.is-active .home .feature-label').getBoundingClientRect().top < safe)
+    throw Error('背景未铺到屏幕顶部或推荐文字进入了状态栏');
+  return document.documentElement.dataset.theme;`);
 const shelf = async () => step('shelf', `location.hash = '#/shelf';
   return await until(() => byText('.route.is-active .shelf-item .shelf-ext', /^漫画$/) && '漫画');`);
 const plugins = async () => step('plugins', `location.hash = '#/plugins';
@@ -146,7 +157,10 @@ if (appearance === 'dark') {
   await plugins();
 } else {
   await home();
-  await step('home-scrolled', `scrollTo(0, 900); await sleep(600); return scrollY;`);
+  await step('home-scrolled', `scrollTo(0, 900);
+    if (!await until(() => scrollY > 0 && getComputedStyle($('.ios-edge-top')).opacity === '1', 3000))
+      throw Error('滚动后缺少状态栏衬底');
+    return scrollY;`);
   await step('explore-novel', `scrollTo(0, 0); location.hash = '#/explore'; await until(() => $('.route.is-active .explore-kind'));
     byText('.route.is-active .explore-kind .chip', /^轻小说$/)?.click(); return await until(() => $$('.route.is-active .mw-tile').length, 30000) && $$('.route.is-active .mw-tile').length;`, { settle: 2500 });
   await step('explore-comic-top', `byText('.route.is-active .explore-kind .chip', /^漫画$/)?.click(); scrollTo(0, 0);
