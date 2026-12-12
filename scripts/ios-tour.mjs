@@ -113,6 +113,7 @@ const readerChrome = async () => step('comic-reader-chrome', `
   tap(innerWidth / 2, innerHeight / 2);
   return !!await until(() => $('.comic-reader2.is-open .rd-bottom.show .rd-dock'), 3000);`);
 const home = async () => step('home', `location.hash = '#/'; scrollTo(0,0);
+  if (!matchMedia('(prefers-color-scheme: ' + document.documentElement.dataset.theme + ')').matches) throw Error('模拟器系统外观未生效');
   return await until(() => $('.route.is-active .home .hero-cta') && document.documentElement.dataset.theme);`);
 const shelf = async () => step('shelf', `location.hash = '#/shelf';
   return await until(() => byText('.route.is-active .shelf-item .shelf-ext', /^漫画$/) && '漫画');`);

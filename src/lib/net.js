@@ -281,7 +281,7 @@ export function probeImage(url, { timeout = 8000 } = {}) {
  * 原站缺封面时会回一张很小的占位图，宽度太小的当失败。
  * @returns {Promise<string|null>} 赢的地址；全部失败 null
  */
-export function raceImage(urls, { stagger = 1200, timeout = 12000 } = {}) {
+export function raceImage(urls, { stagger = 1200, firstStagger = stagger, timeout = 12000 } = {}) {
   const list = order(urls);
   if (!list.length) return Promise.resolve(null);
   return new Promise(resolve => {
@@ -317,7 +317,7 @@ export function raceImage(urls, { stagger = 1200, timeout = 12000 } = {}) {
       };
       im.onerror = () => { clearTimeout(t); fail(); };
       im.src = url;
-      if (next < list.length) timer = setTimeout(launch, stagger);
+      if (next < list.length) timer = setTimeout(launch, next === 1 ? firstStagger : stagger);
     };
     launch();
   });

@@ -7,7 +7,7 @@
 //     加一页时旧卡片纹丝不动、只排新的那几张
 import { memo, startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import Cover from '../components/Cover.jsx';
-import { useCover } from '../lib/covers.js';
+import { prioritizeVisibleCovers, useCover } from '../lib/covers.js';
 import { jacketScale } from '../lib/jacket.js';
 import { isTouch, prefersReduced } from '../lib/motion.js';
 import { usePixelGlitch } from './usePixelGlitch.js';
@@ -51,8 +51,10 @@ const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAA
 // 只有正在显示的这一帧和下一帧挂上图（load）：封面地址照样提前找好、生成封面照样提前画好，但同一时刻只解码两张——
 // 以前十二帧全挂着，十二张六百多像素宽的图一直解码在内存里（只看得见一张），垃圾回收更容易落在滑动当中。
 // 下一帧提前 0.26 秒就挂上、解码好，快切照样不闪白
-function FlipFrame({ book, active, load, scale }) {
-  const { url, onError } = useCover(book, true, undefined, scale);
+function FlipFrame({ book, active, load, scale, inView }) {
+  const priority = useRef(false);
+  priority.current = load && inView;
+  const { url, onError } = useCover(book, true, () => priority.current, scale);
   return <img src={(load && url) || BLANK} alt="" className={active ? 'on' : ''} decoding="async" draggable="false" onError={onError} />;
 }
 
@@ -62,6 +64,8 @@ function FlipbookTile({ books, onOpen }) {
 function AnimatedFlipbookTile({ books, onOpen }) {
   const ref = useRef(null);
   const [frame, setFrame] = useState(0);
+  const [inView, setInView] = useState(false);
+  useEffect(() => { if (inView) prioritizeVisibleCovers(); }, [frame, inView]);
   const [scale, setScale] = useState(0);
   useEffect(() => {
     const el = ref.current;
@@ -74,11 +78,13 @@ function AnimatedFlipbookTile({ books, onOpen }) {
   }, []);
   useEffect(() => {
     const el = ref.current;
-    if (!el || prefersReduced() || books.length < 2) return;
+    if (!el) return;
+    if (typeof IntersectionObserver === 'undefined') { setInView(true); return; }
     let timer = 0;
     const io = new IntersectionObserver(([e]) => {
       clearInterval(timer);
-      if (e.isIntersecting) timer = setInterval(() => setFrame(f => (f + 1) % books.length), 260);
+      setInView(e.isIntersecting);
+      if (e.isIntersecting && !prefersReduced() && books.length > 1) timer = setInterval(() => setFrame(f => (f + 1) % books.length), 260);
     }, { threshold: .2 });
     io.observe(el);
     return () => { io.disconnect(); clearInterval(timer); };
@@ -88,7 +94,7 @@ function AnimatedFlipbookTile({ books, onOpen }) {
     <figure ref={ref} className="mw-tile mw-flip" role="button" tabIndex={0} onClick={() => onOpen(cur, ref.current)} {...pressBook(cur)}
       aria-label="插图重制版轮播，点击打开当前这本">
       {/* 所有帧叠在一起只切 opacity；下一帧提前挂图解码好，快切不闪白 */}
-      {books.map((b, i) => <FlipFrame key={b.id} book={b} active={i === frame} load={i === frame || i === (frame + 1) % books.length} scale={scale} />)}
+      {books.map((b, i) => <FlipFrame key={b.id} book={b} active={i === frame} load={i === frame || i === (frame + 1) % books.length} inView={inView} scale={scale} />)}
       <figcaption className="always">
         <strong>插图重制 · {cur?.title}</strong>
         <span className="num">{String(frame + 1).padStart(2, '0')} / {String(books.length).padStart(2, '0')}</span>

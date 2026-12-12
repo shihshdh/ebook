@@ -18,7 +18,10 @@ export { cleanTitle };
 // Loaded only when a comic cover is requested. Intersection changes wake the queue
 // immediately, instead of waiting for an unrelated slow background image.
 let comicAPI;
-export const prioritizeVisibleCovers = () => comicAPI?.prioritizeComicCovers();
+export function prioritizeVisibleCovers() {
+  if (waiting.length) drain();
+  comicAPI?.prioritizeComicCovers();
+}
 
 // ---------- Bangumi ----------
 const norm = (s = '') => cleanTitle(s).toLowerCase().replace(/[\s·・:：!！?？,，.。、~～\-—_'"“”‘’「」『』《》]/g, '');
@@ -154,7 +157,13 @@ function sourceCover(src, near) {
     const cached = known[src];
     const usable = globalThis.location?.protocol !== 'https:' || !cached?.startsWith('http://');
     const urls = [...new Set([usable && cached, ...sourceCoverUrls(src)].filter(Boolean))];
-    const url = await schedule(() => raceImage(urls, { stagger: 2000, timeout: 15000 }), () => entry.nears.some(f => f()));
+    const visible = () => entry.nears.some(f => f());
+    // 只为可见封面提前尝试第二条线路，省流量模式、后台和其余线路沿用原间隔。
+    const url = await schedule(() => raceImage(urls, {
+      firstStagger: visible() && !navigator.connection?.saveData ? 700 : 2000,
+      stagger: 2000, timeout: 15000,
+    }), visible);
+    entry.nears.length = 0;
     entry.ok = !!url;
     // 只记代理地址：原站直连通不通取决于当下的网络（开没开代理、换没换 Wi-Fi），记下来换个网络会卡很久才失败
     if (url && !/^https?:\/\/img\.wenku8\.com\//.test(url)) remember(src, url);
@@ -188,9 +197,10 @@ export function useCover(book, visible = true, near, scale = 0) {
   // 书架条目（下载时从 EPUB 里取封面）：纯文本版 EPUB 里没有封面，以前只能拿「化物语(物语系列一) · 上卷」这种书名去 Bangumi 碰运气，
   // 网络一抖就时有时无。现在按 bookId 借书目里那本书的原站封面，和探索页走同一条（排队 + 记住地址）的路
   const [brokenOwn, setBrokenOwn] = useState('');
-  const provided = book?.cover || curatedCover(book);
-  const own = provided === brokenOwn ? '' : provided;
-  const catalogBook = useCatalogBook(book && !own && !book.coverSrc ? book.bookId : undefined);
+  const [brokenLocal, setBrokenLocal] = useState('');
+  const local = curatedCover(book);
+  const own = book?.cover && book.cover !== brokenOwn ? book.cover : local !== brokenLocal ? local : '';
+  const catalogBook = useCatalogBook(!own ? book?.bookId : undefined);
   const src = book?.coverSrc || catalogBook?.coverSrc || '';
   const comicIdentity = book?.source === 'comic' ? JSON.stringify(book.comics?.map(c => [c.sourceId, c.cover])) : '';
   const ident = own || (book ? `${book.id || ''}|${book.title || ''}|${book.author || ''}` : '');
@@ -226,18 +236,22 @@ export function useCover(book, visible = true, near, scale = 0) {
     const viaBangumi = () => (book.source === 'pick' ? pickCover(book) : bangumiCover(catalogBook || book)).then(async u => {
       if (!alive) return;
       if (!u) { later(); return; }
-      const loaded = await sourceCover(u, near);
+      const loaded = await sourceCover(u, () => alive && (!near || near()));
       if (!alive) return;
       if (loaded) setFound(loaded);
       else { if (book.source === 'pick') forgetPick(book); later(); }
     });
-    if (src) sourceCover(src, near).then(u => { if (!alive) return; if (u) setFound(u); else viaBangumi(); });
+    if (src) sourceCover(src, () => alive && (!near || near())).then(u => { if (!alive) return; if (u) setFound(u); else viaBangumi(); });
     else viaBangumi();
     return () => { alive = false; clearTimeout(retry); };
   }, [book?.id, book?.title, comicIdentity, visible, attempt, src, own]);
   const real = !!(own || found);
   const onError = () => {
-    if (own) { setBrokenOwn(own); return; }
+    if (own) {
+      if (own === book.cover) setBrokenOwn(own);
+      if (own === local) setBrokenLocal(own);
+      return;
+    }
     if (!found) return;
     setFound('');
     if (src) forgetCover(src);

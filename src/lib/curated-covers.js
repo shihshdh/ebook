@@ -71,6 +71,6 @@ const picks = new Map([
 export function curatedCover(book) {
   if (!book) return '';
   if (book.source === 'pick') return picks.get(`${book.title}|${book.author}`) || '';
-  const aid = book.source === 'mojimoon' ? String(book.aid) : /^mojimoon:(\d+)$/.exec(book.bookId || '')?.[1];
+  const aid = book.source === 'mojimoon' && book.aid ? String(book.aid) : /^mojimoon:(\d+)$/.exec(book.bookId || '')?.[1];
   return featured.has(aid) ? `/covers/featured/${aid}.webp` : '';
 }

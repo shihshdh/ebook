@@ -49,7 +49,10 @@ const Cover = memo(forwardRef(function Cover({ book, className = '', alt, eager 
     return () => { io.unobserve(el); nearIO.unobserve(el); sizeRO?.unobserve(el); watch.delete(el); };
   }, [eager, comic]);
   // eager 后来才变成 true（光盘翻到跟前）也要马上去取：useState(eager) 只认第一次，光盘上又常常等不到进视口的判定，盘就一直没图
-  useEffect(() => { if (eager) { setVisible(true); watched.current.near = true; } }, [eager]);
+  useEffect(() => {
+    if (eager) { setVisible(true); watched.current.near = true; }
+    if (eager || priority === 'high') prioritizeVisibleCovers();
+  }, [eager, priority]);
   watched.current.priority = priority;
   const near = () => watched.current.priority === 'high' || (watched.current.priority !== 'low' && watched.current.near);
   const { url, real, onError } = useCover(book, visible, near, scale);
