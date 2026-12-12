@@ -1,6 +1,7 @@
 // R12 · two geometric directions; switch to 'unfold' for the alternative.
 import { useLayoutEffect, useRef } from 'react';
 import { prefersReduced } from '../lib/motion.js';
+import { whenWindowReady } from '../lib/startup.js';
 export const SPLASH_DIRECTION = 'unfold';
 export const SPLASH_DURATION = 2800;
 const KEY = 'librarium.splash';
@@ -18,11 +19,32 @@ export default function Splash({ onDone }) {
   };
   useLayoutEffect(() => {
     document.documentElement.removeAttribute('data-splash-boot');
-    const skip = () => finish();
+    let cancelled = false, timer, frame;
+    const skip = e => { if (!e.repeat && !e.isComposing && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) finish(); };
     window.addEventListener('keydown', skip);
-    // CSS runs on the compositor; this timer is a cleanup fallback.
-    const timer = setTimeout(finish, prefersReduced() ? 500 : SPLASH_DURATION + 120);
-    return () => { clearTimeout(timer); window.removeEventListener('keydown', skip); };
+    // 窗口就绪、页面可见后再开始第一帧。隐藏期间不消耗动画和兜底时间。
+    const start = () => {
+      if (document.hidden || cancelled || done.current) return;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (document.hidden || cancelled || done.current) return;
+        document.removeEventListener('visibilitychange', start);
+        root.current.setAttribute('data-running', '');
+        timer = setTimeout(finish, (prefersReduced() ? 500 : SPLASH_DURATION) + 120);
+      });
+    };
+    whenWindowReady().then(() => {
+      if (cancelled) return;
+      document.addEventListener('visibilitychange', start);
+      start();
+    });
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
+      document.removeEventListener('visibilitychange', start);
+      window.removeEventListener('keydown', skip);
+    };
   }, []);
   return (
     <div ref={root} className={`splash splash-${SPLASH_DIRECTION}`} onClick={finish}

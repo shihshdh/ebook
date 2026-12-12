@@ -267,7 +267,7 @@ const nativePlugin = async () => {
 /** 页面第一帧画好了：Windows 亮出窗口，安卓撤掉启动页 */
 export async function appReady() {
   if (platform === 'tauri') return win.show();
-  (await nativePlugin()).plugin?.ready().catch(() => {});
+  if (mobileOS === 'android') return (await nativePlugin()).plugin?.ready();
 }
 
 // 返回键：后注册的先处理（最上层的面板），返回 true 表示处理了；都不处理就退到后台（安卓惯例，不杀进程）

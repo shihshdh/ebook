@@ -20,7 +20,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import Icon from './Icon.jsx';
 import { haptic, prepareHaptic } from '../lib/native.js';
 import { prefersReduced } from '../lib/motion.js';
-import { DockLens } from './GlassControls.jsx';
+import { DockLens, Refraction } from './GlassControls.jsx';
 import './GlassTabBar.css';
 
 const SX_TAP = { k: 1200, c: 64 };
@@ -319,6 +319,7 @@ export default function GlassTabBar({ tabs, hidden, searchTab }) {
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={e => finish(e, false)} onPointerCancel={e => finish(e, true)} onLostPointerCapture={e => finish(e, true)}
         onClickCapture={onClickCapture} onContextMenu={e => e.preventDefault()}>
         <DockLens value={active} />
+        <Refraction />
         <span ref={pill} data-glass-skip="" className="lg-pill" aria-hidden="true" />
         <div className="lg-tabs"><TabItems tabs={tabs} activeIndex={active} /></div>
         <span ref={lens} data-glass-skip="" className="lg-lens" aria-hidden="true">
@@ -330,6 +331,7 @@ export default function GlassTabBar({ tabs, hidden, searchTab }) {
       {searchTab && (
         <NavLink to={searchTab.to} className={`lg-search lg-glass ${searchOn ? 'is-on' : ''}`} aria-label={searchTab.label}
           onPointerDown={() => prepareHaptic('soft')} onClick={() => { if (!searchOn) haptic('soft', .7); else window.scrollTo({ top: 0, behavior: prefersReduced() ? 'auto' : 'smooth' }); }}>
+          <Refraction />
           <Icon name="search" size={24} stroke={searchOn ? 2.2 : 1.8} />
         </NavLink>
       )}

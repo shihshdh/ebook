@@ -1,5 +1,9 @@
 // 线性图标：1.6 描边、圆头，和玻璃面板的细线条一致
 const P = {
+  clock: <><circle cx="12" cy="12" r="9" /><path d="M12 6.5v6l4 2.3" /></>,
+  profile: <><circle cx="12" cy="12" r="9.4" /><circle cx="12" cy="9.4" r="3" fill="currentColor" stroke="none" /><path d="M5.7 18.5c.5-3.1 3-4.9 6.3-4.9s5.8 1.8 6.3 4.9L16 20l-4 1-4-1z" fill="currentColor" stroke="none" /></>,
+  sun: <><circle cx="12" cy="12" r="4.5" /><path d="M12 1.7v2.4m0 15.8v2.4M1.7 12h2.4m15.8 0h2.4M4.7 4.7l1.7 1.7m11.2 11.2 1.7 1.7m0-14.6-1.7 1.7M6.4 17.6l-1.7 1.7" /></>,
+  moon: <path d="M20.9 14.1A9.3 9.3 0 0 1 9.9 3.1 9.1 9.1 0 1 0 20.9 14.1Z" />,
   home: <><path d="M4 11.5 12 5l8 6.5" /><path d="M6.5 10v9h11v-9" /><path d="M10 19v-5h4v5" /></>,
   explore: <><circle cx="12" cy="12" r="8" /><path d="m15.5 8.5-2 5-5 2 2-5z" /></>,
   search: <><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" /></>,

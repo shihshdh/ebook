@@ -2,6 +2,7 @@ import { Suspense, lazy, memo, startTransition, useEffect, useLayoutEffect, useR
 import { HashRouter, NavigationType, Route, Routes, UNSAFE_LocationContext as LocationContext, useLocation, useNavigate } from 'react-router-dom';
 import { PageActiveContext } from './lib/pageActive.js';
 import NavBar from './components/NavBar.jsx';
+import LibraryGlass from './components/LibraryGlass.jsx';
 import Splash, { shouldShowSplash } from './components/Splash.jsx';
 import BookSheet from './components/BookSheet.jsx';
 import UpdateCard from './components/UpdateCard.jsx';
@@ -245,6 +246,7 @@ function Shell() {
     <>
       {/* 手机：状态栏、底栏下面的滚动边缘（内容滚过去时渐隐 + 轻模糊，见 mobile.css） */}
       {mobileUI && !reading && <><div className="ios-edge ios-edge-top" aria-hidden="true" /><div className="ios-edge ios-edge-bottom" aria-hidden="true" /></>}
+      {!reading && !splash && <LibraryGlass />}
       <NavBar hidden={reading || splash} />
       {!reading && <div className="status-veil" aria-hidden="true" />}
       <main className="pages">

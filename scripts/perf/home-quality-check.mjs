@@ -35,6 +35,69 @@ const cases = [
   ['android', 360, 800, true, 'dark'], ['small', 320, 740, true, 'light'], ['landscape', 844, 390, true, 'dark']
 ];
 
+async function checkTopbar(page) {
+  const group = page.getByRole('group', { name: '账户与外观' });
+  const account = group.getByRole('button', { name: '账户：我' });
+  const theme = group.getByRole('button', { name: '切换到深色' });
+  await account.locator('svg').waitFor();
+  const [a, b] = await Promise.all([account.boundingBox(), theme.boundingBox()]);
+  assert.ok([a, b].every(r => r.width >= 44 && r.height >= 44) && a.x + a.width <= b.x);
+
+  const menu = group.getByRole('menu');
+  const current = menu.getByRole('menuitemradio', { checked: true });
+  const manage = menu.getByRole('menuitem', { name: /管理账户/ });
+  await account.press('ArrowDown');
+  await current.waitFor();
+  assert.equal(await account.getAttribute('aria-expanded'), 'true');
+  assert.equal(await manage.getAttribute('href'), '/plugins#account');
+  assert.equal(await current.locator('.avatar').count(), 0);
+  assert.ok(await current.evaluate(el => el.matches(':focus')));
+  await page.keyboard.press('ArrowDown');
+  assert.ok(await manage.evaluate(el => el.matches(':focus')));
+  await page.keyboard.press('ArrowUp');
+  assert.ok(await current.evaluate(el => el.matches(':focus')));
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'hidden' });
+  assert.ok(await account.evaluate(el => el.matches(':focus')));
+  await account.click();
+  await menu.waitFor();
+  await page.mouse.move(10, 10);
+  await menu.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+  const clip = { x: page.viewportSize().width - 340, y: 0, width: 340, height: 264 };
+  await page.screenshot({ path: output + '/desktop-account.png', clip });
+  await page.mouse.click(10, 10);
+  await menu.waitFor({ state: 'hidden' });
+  assert.equal(await account.getAttribute('aria-expanded'), 'false');
+
+  await theme.click();
+  await page.mouse.move(10, 10);
+  await page.locator('html[data-theme="dark"]:not(.theme-fade)').waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem('librarium.theme')), 'dark');
+  assert.equal(await group.locator('.tt-moon').evaluate(el => getComputedStyle(el).opacity), '1');
+  await page.screenshot({ path: output + '/desktop-dark.png', clip: { ...clip, height: 92 } });
+  await group.getByRole('button', { name: '切换到浅色' }).click();
+  await page.locator('html[data-theme="light"]:not(.theme-fade)').waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem('librarium.theme')), 'light');
+  assert.equal(await group.locator('.tt-sun').evaluate(el => getComputedStyle(el).opacity), '1');
+
+  await page.evaluate(async () => {
+    const { updateAccount, DEFAULT_ID } = await import('/src/lib/accounts.js');
+    updateAccount(DEFAULT_ID, { avatar: '/covers/featured/1779.webp' });
+  });
+  await account.locator('img').evaluate(img => img.decode());
+
+  // 最窄的桌面窗口也要装得下订阅、账户和右上角的系统按钮。
+  const desktop = page.viewportSize();
+  await page.locator('.topnav a[href="/rss"]').waitFor();
+  await page.evaluate(() => document.documentElement.classList.add('platform-tauri'));
+  await page.setViewportSize({ ...desktop, width: 761 });
+  const nav = await page.locator('.topnav').boundingBox();
+  const actions = await group.boundingBox();
+  assert.ok(nav.height <= 64 && nav.x + nav.width < actions.x && actions.x + actions.width <= 761 - 138);
+  await page.setViewportSize(desktop);
+  await page.evaluate(() => document.documentElement.classList.remove('platform-tauri'));
+}
+
 let browser;
 const server = await createServer({ cacheDir: 'node_modules/.vite-home-quality', server: { host: '127.0.0.1', port: 0, hmr: false } });
 try {
@@ -109,7 +172,8 @@ try {
       assert(+metrics.contrast >= 4.5, name + ' button contrast ' + metrics.contrast);
       assert.equal(metrics.pixelRatio, mobile ? 2 : 1, name);
       assert.equal(metrics.glass, 4, name);
-      assert.match(metrics.title, /Noto Serif|Songti/i, name);
+      assert.match(metrics.title, mobile ? /-apple-system|PingFang|system-ui/i : /Noto Serif|Songti/i, name);
+      if (mobile) assert.doesNotMatch(metrics.title, /Noto Serif|Songti/i, name);
       assert.equal(metrics.overflow, false, name);
       await page.screenshot({ path: output + '/' + name + '.png', scale: 'css' });
       if (name === 'desktop') {
@@ -125,6 +189,8 @@ try {
       }
       const title = page.locator('.hero-title');
       const initial = await title.innerText();
+      assert(await page.locator('.pick-behind').evaluateAll(els =>
+        els.length === 2 && els.every(el => getComputedStyle(el).position === 'absolute')));
       const cover = await page.locator('.pick-cover').boundingBox();
       await page.mouse.move(cover.x + 60, cover.y + 60);
       await page.mouse.down();
@@ -150,6 +216,7 @@ try {
         await page.waitForSelector('.hero-river canvas:not(.is-live)', { state: 'attached' });
         await page.evaluate(() => window.lose.restoreContext());
         await page.waitForSelector('.hero-river canvas.is-live');
+        await checkTopbar(page);
       }
       if (name === 'desktop' || name === 'android') {
         await page.emulateMedia({ reducedMotion: 'reduce' });

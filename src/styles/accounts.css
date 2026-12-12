@@ -11,27 +11,38 @@
 html.account-switching body { opacity: 0; transition: opacity .24s var(--ease); }
 
 /* ---------- 顶栏头像菜单 ---------- */
-.acct-menu { position: relative; margin-right: 10px; }
-.acct-trigger { width: 42px; height: 42px; padding: 0; border-radius: 50%; display: grid; place-items: center; }
-.acct-pop {
-  position: absolute; right: 0; top: calc(100% + 10px); z-index: 80; width: 250px; padding: 14px; border-radius: 20px;
-  animation: pop-in .28s var(--ease-back) backwards; transform-origin: 90% 0;
+.acct-menu { position: relative; }
+.acct-menu::after {
+  content: ""; position: absolute; right: -3px; top: 50%; transform: translateY(-50%);
+  width: 1px; height: 18px; background: var(--line); pointer-events: none;
 }
-.acct-pop .eyebrow { margin: 0 0 8px 6px; font-size: 9.5px; }
-.acct-pop ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.acct-pop li button {
-  width: 100%; display: flex; align-items: center; gap: 10px; padding: 7px 8px; border: 0; border-radius: 12px;
-  background: none; color: var(--ink2); font-size: 14px; text-align: left;
+.acct-menu .avatar { box-shadow: inset 0 0 0 1px var(--line); }
+.acct-pop {
+  position: absolute; right: -53px; top: calc(100% + 12px); z-index: 80;
+  width: 248px; padding: 8px; border-radius: 22px; border: 1px solid var(--line);
+  box-shadow: inset 0 1px 0 var(--surface-rim), 0 16px 46px -18px var(--surface-shadow);
+  transform-origin: 72% 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .acct-pop { animation: pop-in .28s var(--ease-back) backwards; }
+}
+.acct-pop-title { margin: 6px 10px 5px; font-size: .8125rem; font-weight: 550; color: var(--muted-ink); }
+.acct-pop ul { list-style: none; margin: 0; padding: 2px; display: grid; gap: 2px; max-height: min(50dvh, 380px); overflow: auto; }
+.acct-pop li button, .acct-pop-link {
+  display: flex; align-items: center; gap: 10px; min-height: 44px; width: 100%;
+  padding: 7px 10px; color: var(--ink); background: none; font-size: .9375rem; text-align: left;
+  border: 0; border-radius: 13px; outline-offset: -2px; text-decoration: none;
 }
 .acct-pop li button > span:not(.avatar) { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (hover: hover) { .acct-pop li button:hover { background: var(--soft-2); color: var(--ink); } }
-.acct-pop li button.on { color: var(--ink); }
-.acct-pop li button.on svg:last-child { color: var(--gold); }
-.acct-pop-link {
-  display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 10px 8px 2px; border-top: 1px solid var(--line);
-  color: var(--ink2); font-size: 13px; text-decoration: none;
+.acct-pop li button.on { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.acct-pop li button:focus-visible, .acct-pop-link:focus-visible { outline-width: 1px; }
+.acct-pop li button.on > svg:first-child { color: var(--accent); }
+.acct-pop li button.on svg:last-child { color: var(--accent); stroke-width: 2.2; }
+.acct-pop-link { margin-top: 6px; color: var(--muted-ink); }
+.acct-pop-link svg:last-child { margin-left: auto; transform: rotate(180deg); }
+@media (hover: hover) {
+  .acct-pop li button:hover, .acct-pop-link:hover { background: var(--soft-2); color: var(--accent); }
 }
-@media (hover: hover) { .acct-pop-link:hover { color: var(--gold); } }
 
 /* ---------- 设置页 · 账户 ---------- */
 .acct { margin-bottom: 8px; scroll-margin-top: 120px; }

@@ -20,6 +20,7 @@ const entry = `
   import '/src/styles/tokens.css';
   import '/src/styles/base.css';
   import '/src/styles/mobile.css';
+  import '/src/styles/cards.css';
   import Tabs from '/src/components/GlassTabBar.jsx';
   const tabs = ['home','explore','shelf','rss','plugin'].map((icon, i) => ({
     icon, label: ['首页','探索','书架','订阅','插件'][i], to: ['/','/explore','/shelf','/rss','/plugins'][i],

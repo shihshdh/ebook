@@ -1,7 +1,8 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App.jsx';
-import { appReady, platform, isIOS, mobileUI, watchAccessibility } from './lib/native.js';
+import { platform, isIOS, mobileUI, watchAccessibility } from './lib/native.js';
+import { whenWindowReady } from './lib/startup.js';
 import { setupIOSViewport } from './lib/ios-viewport.js';
 import { applyTheme } from './lib/theme.js';
 import './styles/tokens.css';
@@ -11,6 +12,7 @@ import './styles/home.css';
 import './styles/accounts.css';
 import './styles/light.css';
 import './styles/mobile.css';
+import './styles/cards.css';
 
 // 平台写在 <html> 上，CSS 按端微调（客户端的标题栏留位、安全区等）
 document.documentElement.classList.add(`platform-${platform}`);
@@ -38,4 +40,4 @@ ReactDOM.createRoot(document.getElementById('root')).render(
 );
 
 // 客户端窗口 / 安卓启动页先挡着，等第一帧画完再亮出来——不闪白、不闪黑
-requestAnimationFrame(() => requestAnimationFrame(() => appReady()));
+whenWindowReady();

@@ -345,8 +345,8 @@ fn main() {
                 .shadow(true)
                 // 先藏着，页面画好第一帧后由前端调 win.show()
                 .visible(false)
-                // 底色同默认浅色主题「象牙纸」；前端切到深色时会改成 #080706
-                .background_color(tauri::window::Color(0xf4, 0xef, 0xe6, 255))
+                // 首帧和开屏同色；前端就绪后由 applyTheme 接管
+                .background_color(tauri::window::Color(0x19, 0x33, 0x58, 255))
                 // 让网页自己处理拖进来的 TXT / EPUB
                 .disable_drag_drop_handler()
                 .on_navigation(move |url| {

@@ -27,6 +27,7 @@ const entry = `
   import '/src/styles/home.css';
   import '/src/styles/light.css';
   import '/src/styles/mobile.css';
+  import '/src/styles/cards.css';
   import '/src/lib/press.js';
   import WorldSwitch from '/src/effects/WorldSwitch.jsx';
   await loadLibrary();
@@ -137,16 +138,15 @@ try {
     assert.equal(await selected(), '全部');
     await session.detach();
     await page.evaluate(() => window.search());
-    await page.locator('.prism-glass .search-box').waitFor();
+    await page.locator('.search-hero .search-box').waitFor();
     await capture('search-small');
     await page.setViewportSize({width: 402, height: 874});
     await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await page.locator('.prism-glass[data-ready]').waitFor();
-    await page.locator('.prism-glass .search-box[data-glass-ready]').waitFor({timeout: 12000});
+    await page.locator('.search-hero .search-box[data-glass-ready]').waitFor({timeout: 12000});
     await capture('search');
     await page.evaluate(() => document.documentElement.classList.add('a11y-solid'));
-    await page.locator('.prism-glass .search-box:not([data-glass-ready])').waitFor();
-    assert.equal(await page.locator('.prism-glass .search-box').evaluate(el => getComputedStyle(el).backdropFilter), 'none');
+    await page.locator('.search-hero .search-box:not([data-glass-ready])').waitFor();
+    assert.equal(await page.locator('.search-hero .search-field').evaluate(el => getComputedStyle(el).backdropFilter), 'none');
     assert.deepEqual(errors, []);
     await page.close();
     console.log(theme, 'Explore interactions and search passed');

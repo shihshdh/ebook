@@ -6,7 +6,7 @@
         <item name="colorPrimary">@color/colorPrimary</item>
         <item name="colorPrimaryDark">@color/colorPrimaryDark</item>
         <item name="colorAccent">@color/colorAccent</item>
-        <item name="android:windowBackground">#B64E38</item>
+        <item name="android:windowBackground">#193358</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">true</item>
@@ -19,9 +19,9 @@
 
     <!-- 启动页（Android 12 SplashScreen）：R12 陶红空白底，与 iOS / 网页首帧一致；书签由网页淡入；页面画好第一帧才撤（见 MainActivity） -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#B64E38</item>
+        <item name="windowSplashScreenBackground">#193358</item>
         <item name="windowSplashScreenAnimatedIcon">@android:color/transparent</item>
-        <item name="windowSplashScreenIconBackgroundColor">#B64E38</item>
+        <item name="windowSplashScreenIconBackgroundColor">#193358</item>
         <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
     </style>
 </resources>

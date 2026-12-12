@@ -102,6 +102,7 @@
 .splash-unfold .splash-symbol { animation-name: splash-symbol-fade; }
 .splash-unfold .splash-left { animation: splash-open-left 2800ms cubic-bezier(.22,.7,.25,1) both; }
 .splash-unfold .splash-right { animation: splash-open-right 2800ms cubic-bezier(.22,.7,.25,1) both; }
+.splash:not([data-running]), .splash:not([data-running]) * { animation-play-state: paused; }
 @keyframes splash-surface { 0%, 74% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes splash-lift {
   0% { opacity: 0; transform: translate3d(0,12px,0); }
@@ -205,7 +206,6 @@ html.sheet-open { overflow: hidden; }
 .hero { position: relative; height: 100dvh; min-height: 560px; display: grid; align-items: center; overflow: hidden; }
 .hero-river, .river-fallback { position: absolute; inset: 0; }
 .river-fallback { background: radial-gradient(40% 50% at 70% 55%, rgba(98, 162, 249, .16), transparent 70%), radial-gradient(30% 40% at 20% 30%, rgba(55, 102, 177, .1), transparent 70%); }
-.hero::after { content: ""; position: absolute; inset: auto 0 0; height: 30%; background: linear-gradient(180deg, transparent, var(--bg)); pointer-events: none; }
 .home-body { padding-top: 10px; }
 .home-section { margin-bottom: clamp(56px, 8vw, 96px); }
 /* 首页下面几块（近年佳作往下）：离屏幕远的先不排版、不绘制，滚到附近才做。首页有八九千像素长，以前每次从别的页回首页
@@ -283,36 +283,6 @@ html.sheet-open { overflow: hidden; }
 /* ================= 搜索 ================= */
 .search-page { padding-left: 0; padding-right: 0; }
 .search-page > :not(:first-child) { padding-left: var(--gutter); padding-right: var(--gutter); }
-.prism-fallback { position: relative; min-height: min(60vh, 560px); padding: 10vh var(--gutter) 0; background: radial-gradient(40% 50% at 78% 30%, rgba(118, 154, 200, .16), transparent 70%), radial-gradient(40% 50% at 18% 90%, rgba(79, 111, 150, .14), transparent 70%); }
-.prism-fallback h1 { margin: 0 0 12px; font-size: clamp(42px, 6vw, 72px); line-height: 1.1; font-weight: 600; }
-.prism-overlay { margin-top: 28px; }
-.search-box { display: flex; align-items: center; gap: 12px; width: min(640px, 100%); height: 60px; padding: 0 10px 0 20px; border-radius: 999px; color: var(--ink2); }
-.search-box input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; color: var(--ink); font: inherit; font-size: 17px; }
-.search-box input::placeholder { color: var(--muted-ink); opacity: 1; }
-.search-page .prism-lead { color: var(--ink); }
-.search-page .search-box {
-  --glass-tint: #171d26;
-  background: linear-gradient(155deg, #dfecff22, transparent 52%, #6698e014), var(--glass-base);
-  color: var(--muted-ink); border: 1px solid var(--line2);
-  -webkit-backdrop-filter: blur(20px) saturate(165%); backdrop-filter: blur(20px) saturate(165%);
-  transition: transform 420ms var(--ease-back), border-color 220ms ease, box-shadow 220ms ease;
-}
-[data-theme="light"] .search-page .search-box { --glass-tint: #f9fbff; }
-.search-page .search-box[data-glass-ready]::before, .search-page .search-box[data-glass-ready]::after { display: none; }
-.search-page .search-box .btn { min-width: 44px; min-height: 44px; transition: transform 420ms var(--ease-back); }
-.search-page .search-box:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
-@media (prefers-reduced-motion: no-preference) {
-  .search-page .search-box:active:not(:has(button:active)) { transform: scale(.986); transition-duration: 120ms; }
-  .search-page .search-box .btn:active { transform: scale(.9); transition-duration: 110ms; }
-}
-:is(.a11y-solid, .a11y-contrast) .search-page .search-box { background: var(--tile); -webkit-backdrop-filter: none; backdrop-filter: none; }
-@media (prefers-reduced-transparency: reduce) {
-  .search-page .search-box { background: var(--tile); -webkit-backdrop-filter: none; backdrop-filter: none; }
-}
-.search-box:focus-within { border-color: rgba(98, 162, 249, .5); box-shadow: inset 0 1px 1px var(--surface-rim), 0 0 0 4px rgba(98, 162, 249, .12), 0 24px 60px -28px var(--surface-shadow); }
-.search-idle { display: grid; gap: 34px; margin-top: 36px; }
-.search-idle h3 { margin: 0; font-family: var(--serif); font-size: 18px; font-weight: 600; }
-.search-idle .section-head { margin-bottom: 12px; }
 .chips-wrap { display: flex; flex-wrap: wrap; gap: 8px; }
 .results { margin-top: 26px; }
 .results-count { font-size: 13px; }
@@ -425,15 +395,43 @@ html:has(.shelf-managebar) .toasts { bottom: calc(92px + var(--safe-b)); }
 @media (max-width: 760px) { .plugin-facts, .about { grid-template-columns: 1fr 1fr; } }
 .home-folder .ff-stage { margin-top: -10px; }
 
-/* ---------- 明暗切换：一枚玻璃按钮，太阳和月亮互相让位 ---------- */
-.topbar-side { justify-self: end; display: flex; align-items: center; }
-.theme-toggle { position: relative; width: 42px; height: 42px; border-radius: 50%; padding: 0; overflow: hidden; }
-.tt-sun, .tt-moon { position: absolute; left: 50%; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; transition: transform .6s var(--ease-back), opacity .4s; }
-.tt-sun { background: radial-gradient(circle, #70a0e0 55%, transparent 57%); box-shadow: 0 0 0 0 transparent; }
-.tt-sun::before { content: ""; position: absolute; inset: -6px; border-radius: 50%; background: repeating-conic-gradient(#4e86ce 0 6deg, transparent 6deg 45deg); -webkit-mask: radial-gradient(circle, transparent 10px, #000 10.5px); mask: radial-gradient(circle, transparent 10px, #000 10.5px); }
-.tt-moon { background: #c5d2e4; box-shadow: inset -5px -3px 0 0 #8196b1; }
-.theme-toggle[data-mode="light"] .tt-moon { transform: translate3d(0, 30px, 0) rotate(60deg); opacity: 0; }
-.theme-toggle[data-mode="dark"] .tt-sun { transform: translate3d(0, -30px, 0) rotate(-90deg); opacity: 0; }
+/* 账户与外观共用顶栏材质，独立的按压反馈和命中区。 */
+.topbar .topbar-side {
+  justify-self: end; display: flex; align-items: center; padding: 1px 3px;
+  border-radius: 999px; gap: 5px; color: color-mix(in srgb, var(--ink) 80%, var(--accent));
+  box-shadow: inset 0 1px 1px var(--surface-rim), 0 3px 12px -5px var(--surface-shadow);
+}
+.topbar-side :is(.acct-trigger, .theme-toggle) {
+  position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%;
+  border: none; padding: 0; background: transparent; color: inherit; outline-offset: -2px;
+}
+.topbar-side :is(.acct-trigger, .theme-toggle)::before {
+  content: ""; position: absolute; inset: 2px; border-radius: inherit; z-index: -1;
+  background: color-mix(in srgb, var(--accent) 12%, transparent); opacity: 0; transform: scale(.7);
+}
+.topbar-side button[aria-expanded="true"] { color: var(--accent); }
+.topbar-side button[aria-expanded="true"]::before,
+.topbar-side :is(.acct-trigger, .theme-toggle):active::before { opacity: 1; transform: scale(1); }
+@media (hover: hover) {
+  .topbar-side :is(.acct-trigger, .theme-toggle):hover { color: var(--accent); }
+  .topbar-side :is(.acct-trigger, .theme-toggle):hover::before { opacity: .78; transform: scale(1); }
+}
+.theme-toggle svg { grid-area: 1 / 1; }
+.theme-toggle[data-mode="light"] .tt-moon { transform: rotate(55deg) scale(.25); opacity: 0; }
+.theme-toggle[data-mode="dark"] .tt-sun { transform: rotate(-90deg) scale(.25); opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .topbar-side :is(.acct-trigger, .theme-toggle),
+  .topbar-side :is(.acct-trigger, .theme-toggle)::before {
+    transition: transform .42s var(--ease-back), opacity .24s, color .24s;
+  }
+  .topbar-side :is(.acct-trigger, .theme-toggle):active { transform: scale(.9); }
+  /* 保留图标自身的过渡，避免被 theme-fade 全页过渡覆盖。 */
+  .topbar-side .theme-toggle svg { transition: transform .6s var(--ease-back), opacity .4s !important; }
+}
+:is(.a11y-solid, .a11y-contrast) .topbar-side { background: var(--bg-2); -webkit-backdrop-filter: none; backdrop-filter: none; }
+@media (prefers-reduced-transparency: reduce) {
+  .topbar .topbar-side { background: var(--bg-2); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
 .plugins-page .settings h2:not(:first-child) { margin-top: 18px; }
 .plugin-facts .span-all { grid-column: 1 / -1; } .plugin-facts .span-all small { font-size: 12px; }
 
@@ -470,6 +468,9 @@ html:has(.shelf-managebar) .toasts { bottom: calc(92px + var(--safe-b)); }
 .win-controls .is-close:active { background: #b22a1b; color: #fff; }
 /* 顶栏就是标题栏：整条可拖（data-tauri-drag-region="deep"），右边给窗口按钮让出位置 */
 .platform-tauri .topbar { pointer-events: auto; padding-right: calc(var(--gutter) + 138px); }
+@media (min-width: 761px) and (max-width: 860px) {
+  .platform-tauri .topnav-item { padding-inline: 12px; white-space: nowrap; }
+}
 .platform-tauri .rd-top { right: 152px; }
 @media (max-width: 760px) { .platform-tauri .topbar { padding-right: 146px; } }
 /* 详情侧板在客户端里让出窗口按钮那一条，免得两个 ✕ 叠在一起 */

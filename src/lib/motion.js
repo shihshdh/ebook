@@ -95,15 +95,25 @@ export function trackPointerGlow(root = document) {
     big.set(el, { v, at: now });
     return v;
   };
-  const move = throttleFrames((e) => {
-    const el = e.target.closest?.('.glass');
-    if (!el || isBig(el)) return;
+  let lit;
+  function reset() {
+    for (const name of ['--pointer-x', '--pointer-y', '--rim-angle']) lit?.style.removeProperty(name);
+    lit = null;
+  }
+  const move = throttleFrames(e => {
+    const el = e.target.closest?.('.glass, .glass-dense, .world-card, .search-category, .result, .rss-item, .continue-card, .search-idle .chip, .feedback-form');
+    if (lit !== el) reset();
+    if (!el || isBig(el) || prefersReduced()) return;
+    lit = el;
     const r = el.getBoundingClientRect();
-    el.style.setProperty('--pointer-x', `${((e.clientX - r.left) / r.width) * 100}%`);
-    el.style.setProperty('--pointer-y', `${((e.clientY - r.top) / r.height) * 100}%`);
+    const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+    el.style.setProperty('--pointer-x', `${x * 100}%`);
+    el.style.setProperty('--pointer-y', `${y * 100}%`);
+    el.style.setProperty('--rim-angle', `${Math.round(Math.atan2(x - .5, .5 - y) * 180 / Math.PI)}deg`);
   });
   root.addEventListener('pointermove', move, { passive: true });
-  return () => { root.removeEventListener('pointermove', move); move.cancel(); };
+  root.addEventListener('pointerleave', reset);
+  return () => { root.removeEventListener('pointermove', move); root.removeEventListener('pointerleave', reset); move.cancel(); reset(); };
 }
 
 /** 稳定的字符串哈希（封面配色、粒子种子都用它） */

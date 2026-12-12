@@ -1,14 +1,12 @@
-import { Suspense, memo, startTransition, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, startTransition, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { acctKey } from '../lib/accounts.js';
 import Cover from '../components/Cover.jsx';
+import SearchDiscovery from '../components/SearchDiscovery.jsx';
 import Icon from '../components/Icon.jsx';
 import { prepareSearch, searchBooks, useLibrary } from '../lib/library.js';
 import { useUIActions } from '../lib/ui.jsx';
 import { pressBook, warmIdle } from '../lib/glyph-warm.js';
-import { atMost, loadSerif } from '../lib/fonts.js';
-import { lazyOptional } from '../lib/optional.jsx';
-import { useTheme } from '../lib/theme.js';
 import { GlassSegments, SearchSurface } from '../components/GlassControls.jsx';
 import { useSources, searchSources } from '../lib/legado.js';
 import { usePageActive } from '../lib/pageActive.js';
@@ -16,23 +14,11 @@ import { pool } from '../lib/pool.js';
 import { enabledPlugins, pluginById } from '../plugins/registry.js';
 import { comicSupported, useComicSources } from '../comic/sources.js';
 import { comicBook } from '../comic/book.js';
+import pages from '../assets/search-pages.svg';
 import '../styles/search.css';
 
-const SEARCH_TITLE = ['搜索'];
 const KINDS = [['all', '全部'], ['text', '文字'], ['comic', '漫画']];
 const EMPTY = [];
-
-// ④ Prism 玻璃折射；文件没到位时退回静态标题
-function PrismFallback({ title, lead, children }) {
-  return (
-    <section className="prism-fallback">
-      <h1 className="serif">{title.map((l, i) => <span key={i}>{l}{i < title.length - 1 && <br />}</span>)}</h1>
-      {lead && <p className="muted">{lead}</p>}
-      <div className="prism-overlay">{children}</div>
-    </section>
-  );
-}
-const PrismGlass = lazyOptional(import.meta.glob('../effects/PrismGlass.jsx'), PrismFallback);
 
 const fromLine = (b) => {
   const s = b.poolSources || [pluginById[b.source]?.short || '书目'];
@@ -45,20 +31,17 @@ const fromLine = (b) => {
 // 入场动画：晚挂的行一挂上，就把它的 reveal 动画的 startTime 对齐到这个词第一批行的动画开始时刻（CSS 里 i×30ms 的延迟照旧）——
 // 第 i 行本来就要等 i×30ms 才开始淡入，晚挂一两帧都落在这段等待里，每行开始淡入的时刻和一次全挂时分毫不差。
 // （试过按渲染时刻算「晚了多久」去扣延迟：第一批行真正开始动画还要晚一个渲染加排版，晚挂的行反而早了六十毫秒。）
-// 屏幕外的行等书名要的衬线分片下好再挂（最多 FONT_WAIT）：往下滚到时不用逐字现查后备字体、分片到了再重排。
-// 也等打字停下来（SETTLE）再挂：打字当中挂屏幕外的行是白干（下一个字一来结果又换了），还和每个字的输入处理挤在一起，
+// 书名使用系统字体。等打字停下来（SETTLE）再挂：打字当中挂屏幕外的行是白干（下一个字一来结果又换了），还和每个字的输入处理挤在一起，
 // 两帧之间拉到四十毫秒上下。看得见的几行照旧第一帧就挂；晚挂的行入场动画照样对齐到这个词的第一帧（见上），看起来和原来一样。
 // 只按「词」分代：书源结果陆续到、列表跟着变时不重新分帧（用户可能正往下看，重新分帧页面会塌下去）。
-const FONT_WAIT = 500;
 const SETTLE = 250;   // ms：这个词出来以后这么久没再打字，才开始挂屏幕外的行
 let rowsFor = null;   // [firstRows, nearRows]，按窗口算；不在渲染里读 innerWidth（手机上可能逼浏览器当场排版），换尺寸时重算
 const rowCounts = () => {
   if (!rowsFor) {
     const W = innerWidth - 2 * Math.min(56, Math.max(16, innerWidth * .04)), H = innerHeight;
     const cols = Math.max(1, Math.floor((W + 10) / 450));   // 和 .result-list 的 repeat(auto-fill, minmax(440px, 1fr)) 一致
-    // 有搜索词时顶上的玻璃标题是 min(46vh, 420px)，再往下一百来像素（顶栏、结果数）才是结果；一行至少 120px。
-    // 看得见的行数按这个算、再多挂一行保险（手机 390×844：算出 4 行，实际看得见 3 行）；「附近」按 2.5 屏算
-    const top = Math.min(H * .46, 420) + 100;
+    // 搜索栏和结果工具行的保守高度。多挂一行，避免窗口变化时露白。
+    const top = W <= 600 ? 215 : 290;
     rowsFor = [(Math.ceil(Math.max(0, H - top) / 120) + 1) * cols, Math.ceil(H * 2.5 / 120) * cols];
   }
   return rowsFor;
@@ -73,7 +56,7 @@ const ResultRow = memo(function ResultRow({ b, i, onOpen }) {
       <button className="result" onClick={(e) => onOpen(b, e.currentTarget.querySelector('.cover'))} {...pressBook(b)}>
         <Cover book={b} />
         <span className="result-body">
-          <strong className="serif">{b.title}</strong>
+          <strong>{b.title}</strong>
           {b.alt && <small className="muted">{b.alt}</small>}
           <span className="result-meta">{[b.source === 'comic' ? '漫画' : '', b.author, b.source === 'legado' || b.source === 'comic' ? '' : b.publisher, b.status].filter(Boolean).join(' · ')}</span>
           {b.tags.length > 0
@@ -144,18 +127,13 @@ const ResultList = memo(function ResultList({ books, term, limit, onOpen, onMore
   });
   useEffect(() => () => cancelAnimationFrame(pendingRaf.current), []);
 
-  // 书名的衬线分片：这一批和下一批一起下（到达挤在一起，同一帧到的只重排一次）。只在换词、加载下一批时下——
-  // 书源结果陆续到、列表一变就重下一遍，白白多出一大截工作
-  const fonts = useRef(null), booksNow = useRef(books); booksNow.current = books;
-  useEffect(() => { fonts.current = loadSerif(booksNow.current.slice(0, limit + 30).map(b => b.title).join(''), 600); }, [term, limit]);
   useEffect(() => {
     if (count >= want) return;
-    let alive = true, raf = 0;
-    // 看得见的 first 行已经挂了，往下的都在屏幕外：等打字停下、书名分片下好（一般早好了）再挂下一行
-    const timer = setTimeout(() => atMost(fonts.current, FONT_WAIT).then(() => {
-      if (alive) raf = requestAnimationFrame(() => setStage({ term, n: count >= near ? want : count + 1 }));
-    }), Math.max(0, SETTLE - (performance.now() - gen.current.t0)));
-    return () => { alive = false; clearTimeout(timer); cancelAnimationFrame(raf); };
+    let raf = 0;
+    const timer = setTimeout(() => {
+      raf = requestAnimationFrame(() => setStage({ term, n: count >= near ? want : count + 1 }));
+    }, Math.max(0, SETTLE - (performance.now() - gen.current.t0)));
+    return () => { clearTimeout(timer); cancelAnimationFrame(raf); };
   }, [term, count, want, near]);
 
   // 「继续往下翻」：这一批挂完才放哨兵（列表还短的时候它就在附近，会提前多拉 30 行）
@@ -267,8 +245,83 @@ function SourceLink({ comic, list, count }) {
   const detail = list ? `启用 ${count} 个，共 ${list.length} 个` : '正在加载';
   return <Link to={comic ? '/plugins#comicsources' : '/plugins#booksources'}
     title={detail} aria-label={`管理${label}，${detail}`}>
-    {label} {list ? `${count}/${list.length}` : '…'}<Icon name="arrow" size={13} />
+    <Icon name={comic ? 'grid' : 'book'} size={18} />
+    {label} <b>{list ? `${count}/${list.length}` : '…'}</b>
+    <Icon name="back" size={13} className="source-chevron" />
   </Link>;
+}
+
+// 空白时从搜索栏分出两颗筛选按钮。只改变结果类型，不发起请求。
+function LibrarySearch({ visible, q, changeQuery, kind, setKind, submit, children }) {
+  const input = useRef(null);
+  const [focused, setFocused] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [ready, setReady] = useState(false);
+  const idle = comicSupported && visible && !q && kind === 'all' && (focused || hovered);
+  const apart = idle && ready;
+
+  useEffect(() => {
+    if (!visible) return;
+    const previous = document.activeElement;
+    const t = setTimeout(() => {
+      if (document.activeElement === previous || document.activeElement === document.body)
+        input.current?.focus({ preventScroll: true });
+    }, 400);
+    return () => clearTimeout(t);
+  }, [visible]);
+  useEffect(() => {
+    if (!idle) { setReady(false); return; }
+    const t = setTimeout(() => setReady(true), 2000);
+    return () => clearTimeout(t);
+  }, [idle]);
+
+  const choose = id => {
+    setKind(id);
+    input.current?.focus({ preventScroll: true });
+  };
+  const clear = () => {
+    changeQuery('');
+    input.current?.focus({ preventScroll: true });
+  };
+  return (
+    <section className="search-hero">
+      <img src={pages} className="search-pages" alt="" draggable="false" />
+      <h1>搜索</h1>
+      <form className="search-box" data-glass-host="" data-apart={apart} role="search"
+        onSubmit={e => { e.preventDefault(); submit(); }}
+        onPointerEnter={e => { if (e.pointerType === 'mouse') setHovered(true); }}
+        onPointerLeave={() => setHovered(false)}
+        onFocus={() => setFocused(true)}
+        onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}
+        onClick={e => { if (!e.target.closest('button')) input.current?.focus(); }}>
+        <SearchSurface apart={apart} />
+        <div className="search-field">
+          <Icon name="search" size={24} stroke={1.9} />
+          {!q && kind !== 'all' &&
+            <button type="button" className="search-scope" onClick={() => choose('all')} aria-label="取消类型筛选">
+              {kind === 'comic' ? '漫画' : '文字'}<Icon name="close" size={14} stroke={2} />
+            </button>}
+          <input ref={input} value={q} onChange={e => changeQuery(e.target.value)}
+            onKeyDown={e => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if (e.key === 'Escape' && (q || kind !== 'all')) { e.preventDefault(); clear(); }
+            }}
+            placeholder={apart || (!q && kind !== 'all') ? '书名或作者' : '书名、作者、别名或编号'}
+            aria-label="搜索" enterKeyHint="search" autoComplete="off" spellCheck="false" />
+          {q && <button type="button" className="search-clear" onClick={clear} aria-label="清空">
+            <Icon name="close" size={19} stroke={2.5} />
+          </button>}
+        </div>
+        {comicSupported && KINDS.slice(1).map(([id, name]) =>
+          <button key={id} type="button" className="search-drop" data-glass-drop=""
+            aria-hidden={!apart} tabIndex={apart ? 0 : -1} title={`筛选${name}结果`} aria-label={`筛选${name}结果`}
+            onMouseDown={e => e.preventDefault()} onClick={() => choose(id)}>
+            <Icon name={id === 'comic' ? 'grid' : 'book'} size={24} stroke={1.75} />
+          </button>)}
+      </form>
+      <div className="search-sources num">{children}</div>
+    </section>
+  );
 }
 
 export default function Search() {
@@ -278,15 +331,6 @@ export default function Search() {
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState(params.get('q') || '');
   const [history, setHistory] = useState(readHistory);
-  const [allTags, setAllTags] = useState(false);
-  const input = useRef(null);
-  const [theme] = useTheme();
-
-  useEffect(() => {
-    if (!visible) return;
-    const t = setTimeout(() => input.current?.focus({ preventScroll: true }), 400);
-    return () => clearTimeout(t);
-  }, [visible]);
   // 标签入口按完整标签匹配。独立的地址参数让返回、分享时保留筛选，手动编辑则回到普通关键词搜索。
   const urlQ = params.get('q') || '';
   const urlTag = params.get('tag') === '1' && !!urlQ;
@@ -324,11 +368,15 @@ export default function Search() {
     return byTag ? searchBooks(lib.books, '', { tags: [dq] }) : searchBooks(lib.books, dq);
   }, [lib.books, dq, byTag]);
   const historyNow = useRef(history); historyNow.current = history;
-  const remember = (term) => {
-    const next = [term, ...historyNow.current.filter(h => h !== term)].slice(0, 10);
+  const saveHistory = (next) => {
     setHistory(next);
-    try { localStorage.setItem(HISTORY, JSON.stringify(next)); } catch {}
+    try {
+      if (next.length) localStorage.setItem(HISTORY, JSON.stringify(next));
+      else localStorage.removeItem(HISTORY);
+    } catch {}
   };
+  const remember = term => saveHistory([term, ...historyNow.current.filter(h => h !== term)].slice(0, 10));
+  const forget = term => saveHistory(term == null ? [] : history.filter(h => h !== term));
   const qNow = useRef(q); qNow.current = q;
   const open = useCallback((b, el) => { const term = qNow.current.trim(); if (term) remember(term); openBook(b, el); }, [openBook]);   // 不变的函数，结果列表才 memo 得住
 
@@ -363,89 +411,22 @@ export default function Search() {
   const [limit, setLimit] = useState(30);
   useEffect(() => { setLimit(30); }, [listKey]);
   const loadMore = useCallback(() => setLimit(n => n + 30), []);
-  const searchLead = <span className="search-sources num">
-    <span>书目 {lib.books.length.toLocaleString()}</span>
-    <SourceLink list={sources} count={text.count} />
-    {comicSupported && <SourceLink comic list={comicList} count={manga.count} />}
-  </span>;
-
-  const box = (
-    <form
-      className="search-box glass" data-glass-host=""
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!term) return;
-        if (byTag) { setByTag(false); setSubmitted(term); return; }
-        if (waiting || (total && (!remoteTerm || done === 0))) setSubmitted(term);
-        else if (dq === term && filtered[0]) open(filtered[0]);
-      }}
-      onClick={(e) => { if (!e.target.closest('button')) input.current?.focus(); }}
-      role="search"
-    >
-      <SearchSurface />
-      <Icon name="search" size={20} />
-      <input
-        ref={input}
-        value={q}
-        onChange={(e) => changeQuery(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape' && q) {
-            e.preventDefault();
-            changeQuery('');
-          }
-        }}
-        placeholder="书名、作者、别名或编号"
-        aria-label="搜索"
-        enterKeyHint="search"
-        autoComplete="off"
-        spellCheck="false"
-      />
-      {q && (
-        <button
-          type="button"
-          className="btn btn-ghost btn-icon"
-          onClick={() => { changeQuery(''); input.current?.focus(); }}
-          aria-label="清空"
-        >
-          <Icon name="close" size={18} />
-        </button>
-      )}
-    </form>
-  );
+  const submit = () => {
+    if (!term) return;
+    if (byTag) { setByTag(false); setSubmitted(term); return; }
+    if (waiting || (total && (!remoteTerm || done === 0))) setSubmitted(term);
+    else if (dq === term && filtered[0]) open(filtered[0]);
+  };
 
   return (
     <div className="page search-page">
-      <Suspense fallback={<PrismFallback title={SEARCH_TITLE} lead={searchLead}>{box}</PrismFallback>}>
-        <PrismGlass
-          key={theme}
-          title={SEARCH_TITLE}
-          lead={searchLead}
-          caption=""
-          height={q ? 'clamp(300px, 40vh, 360px)' : 'clamp(320px, 46vh, 430px)'}
-        >
-          {box}
-        </PrismGlass>
-      </Suspense>
+      <LibrarySearch visible={visible} q={q} changeQuery={changeQuery} kind={kind} setKind={setKind} submit={submit}>
+        <span><Icon name="shelf" size={18} />书目 <b>{lib.books.length.toLocaleString()}</b></span>
+        <SourceLink list={sources} count={text.count} />
+        {comicSupported && <SourceLink comic list={comicList} count={manga.count} />}
+      </LibrarySearch>
 
-      {!term && (
-        <div className="search-idle">
-          {history.length > 0 && (
-            <section>
-              <div className="section-head"><h3>最近搜过</h3><button className="btn btn-ghost sm" onClick={() => { setHistory([]); try { localStorage.removeItem(HISTORY); } catch {} }}>清空</button></div>
-              <div className="chips-wrap">{history.map(h => <button key={h} className="chip" onClick={() => changeQuery(h)}>{h}</button>)}</div>
-            </section>
-          )}
-          <section>
-            <div className="section-head">
-              <h3>按标签找</h3>
-              {lib.tags.length > 28 && <button className="btn btn-ghost sm" aria-expanded={allTags} onClick={() => setAllTags(!allTags)}>
-                {allTags ? '收起' : `全部 ${lib.tags.length} 个`}
-              </button>}
-            </div>
-            <div className="chips-wrap">{(allTags ? lib.tags : lib.tags.slice(0, 28)).map(([t, c]) => <button key={t} className="chip" onClick={() => changeQuery(t, true)}>{t}<span className="chip-count num">{c}</span></button>)}</div>
-          </section>
-        </div>
-      )}
+      <SearchDiscovery library={lib} history={history} forget={forget} choose={changeQuery} active={visible} hidden={!!term} />
 
       {term && (
         <section className="results">

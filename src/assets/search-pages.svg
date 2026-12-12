@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 320" preserveAspectRatio="none" fill="none">
+  <defs>
+    <linearGradient id="leaf" x2=".06" y2="1">
+      <stop stop-color="#c5e0ff"/>
+      <stop offset=".26" stop-color="#81b2ee" stop-opacity=".75"/>
+      <stop offset=".85" stop-color="#508cde" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="edge">
+      <stop stop-color="#548cdf" stop-opacity="0"/>
+      <stop offset=".28" stop-color="#7caff6"/>
+      <stop offset=".6" stop-color="#a6ccff"/>
+      <stop offset="1" stop-color="#6da3eb" stop-opacity=".15"/>
+    </linearGradient>
+    <linearGradient id="paper" x2="0" y2="1">
+      <stop stop-color="#fcfeff"/>
+      <stop offset=".5" stop-color="#e9f5ff" stop-opacity=".6"/>
+      <stop offset="1" stop-color="#e9f5ff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="fade">
+      <stop offset=".48" stop-color="#fff"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <mask id="soft"><rect x="0" width="720" height="320" fill="url(#fade)"/></mask>
+    <g id="pages" mask="url(#soft)">
+      <path d="M-24 69C204 65 295 236 720 229V340H-24Z" fill="url(#leaf)" opacity=".38"/>
+      <path d="M-24 86C219 69 285 234 720 229M-24 99C231 72 300 237 720 229M-24 109C247 82 302 240 720 229M-24 116C251 88 314 246 720 229" stroke="url(#paper)" stroke-width="1.25"/>
+      <path d="M-24 122C260 81 298 247 720 229V340H-24Z" fill="url(#paper)" opacity=".9"/>
+      <path d="M-24 168C218 48 412 246 720 229V340H-24Z" fill="url(#leaf)" opacity=".52"/>
+      <path d="M-24 176C223 50 422 246 720 229M-24 185C224 54 417 246 720 229M-24 197C218 64 403 246 720 229M-24 211C205 70 411 250 720 229" stroke="url(#paper)" stroke-width="1.5"/>
+      <path d="M-24 220C215 72 414 253 720 229V340H-24Z" fill="url(#paper)" opacity=".95"/>
+      <path d="M-24 241C226 62 414 260 720 229" stroke="url(#edge)" opacity=".42"/>
+    </g>
+  </defs>
+  <use href="#pages"/>
+  <use href="#pages" transform="translate(1440 0) scale(-1 1)"/>
+</svg>

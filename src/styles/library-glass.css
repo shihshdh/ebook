@@ -1,0 +1,28 @@
+/* 玻璃固定在书库内容下。无 WebGL 的 WebView 保留磨砂圆片和折射弧。 */
+#root { isolation: isolate; }
+body:has(.library-glass)::before, body:has(.library-glass)::after { display: none; }
+.library-glass {
+  --disc-a: #718ac6ab;
+  --disc-b: #a4cdc29e;
+  --reflection: #ffffffeb;
+  position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden;
+  /* 与着色器的初始帧对齐。半径按视口高度计算，避免窄屏上圆片缩成小斑点。 */
+  background:
+    radial-gradient(circle at 118% 152%, #fff1 0 142vh, var(--reflection) calc(142vh + 1px), transparent calc(142vh + 2px)),
+    radial-gradient(circle at 16% 90%, var(--disc-b) 0 62vh, var(--reflection) calc(62vh + 1px), #213f6910 calc(62vh + 2px), transparent 71vh),
+    radial-gradient(circle at 80% 12%, var(--disc-a) 0 50vh, var(--reflection) calc(50vh + 1px), #213f6914 calc(50vh + 2px), transparent 59vh),
+    var(--bg);
+}
+[data-theme="dark"] .library-glass {
+  --disc-a: #28558e88; --disc-b: #1c335877; --reflection: #a4d5ff85;
+}
+.library-glass canvas { display: block; width: 100%; height: 100%; opacity: 0; }
+.library-glass canvas[data-painted] { opacity: 1; }
+.ui-mobile .library-glass { bottom: auto; height: 100vh; height: 100lvh; }
+@media (prefers-reduced-motion: no-preference) {
+  .library-glass canvas { transition: opacity 600ms ease; }
+}
+:is(.a11y-solid, .a11y-contrast) .library-glass { display: none; }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .library-glass { display: none; }
+}

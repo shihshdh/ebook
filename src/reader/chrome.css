@@ -166,15 +166,11 @@
   .reader2[data-theme] .rd-slider input:active::-webkit-slider-thumb,
   .reader2[data-theme] .rd-slider:has(.rd-bubble) input::-webkit-slider-thumb { transform: none; transition: none; }
 }
-:is(.a11y-solid, .a11y-contrast) /* 基础玻璃类有 position: relative。两种模块加载顺序下都让工具栏脱离正文。 */
-.reader2 :is(.rd-top, .rd-panel).glass { position: absolute; }
-.reader2[data-theme] {
+:is(.a11y-solid, .a11y-contrast) .reader2[data-theme] {
   --rc-panel: var(--rc-solid); --rc-tint: var(--rc-solid); --rc-filter: none; --rc-sheen: none;
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  /* 基础玻璃类有 position: relative。两种模块加载顺序下都让工具栏脱离正文。 */
-.reader2 :is(.rd-top, .rd-panel).glass { position: absolute; }
-.reader2[data-theme] { --rc-panel: var(--rc-solid); --rc-tint: var(--rc-solid); --rc-filter: none; --rc-sheen: none; }
+  .reader2[data-theme] { --rc-panel: var(--rc-solid); --rc-tint: var(--rc-solid); --rc-filter: none; --rc-sheen: none; }
 }
 
 .liquid-tabs [data-glass-highlight] { position: absolute; pointer-events: none; border-radius: 999px; background: #243d60; }

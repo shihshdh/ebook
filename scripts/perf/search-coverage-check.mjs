@@ -21,15 +21,18 @@ const fixture = `
   import { UIProvider } from '/src/lib/ui.jsx';
   import { PageActiveContext } from '/src/lib/pageActive.js';
   import { loadLibrary } from '/src/lib/library.js';
+  import { trackPointerGlow } from '/src/lib/motion.js';
+  import Search from '/src/pages/Search.jsx';
+  import BookSheet from '/src/components/BookSheet.jsx';
   import '/src/styles/tokens.css';
   import '/src/styles/base.css';
   import '/src/styles/app.css';
   import '/src/styles/home.css';
   import '/src/styles/light.css';
   import '/src/styles/mobile.css';
-  import Search from '/src/pages/Search.jsx';
-  import BookSheet from '/src/components/BookSheet.jsx';
+  import '/src/styles/cards.css';
   await loadLibrary();
+  trackPointerGlow();
   window.useState = useState;
   window.calls = [];
   function Demo() {
@@ -42,14 +45,17 @@ const fixture = `
   createRoot(document.getElementById('root')).render(<Demo />);
 `;
 const mocks = {
-  '/src/lib/covers.js': 'export const prioritizeVisibleCovers=()=>{}, useCover=b=>({url:"/covers/featured/1779.webp",real:true});',
+  '/src/lib/covers.js': 'export const prioritizeVisibleCovers=()=>{}, useCover=b=>({url:"/covers/featured/"+(b?.aid || 1779)+".webp",real:true});',
   '/src/plugins/registry.js': `
+    const picks = [1779,3027,2353,2607,3111,2032,2177,3110,2922,4099,2214,2102,4218,3646,2906,3414];
     const books = Array.from({length: 137}, (_, i) => ({
-      source: 'local', title: '星海旅行 ' + i, id: 'local:' + i, author: '本地作者', tags: ['科幻', '题材' + i%30],
+      ...(picks[i] ? {source:'mojimoon', aid:String(picks[i])} : {source:'local'}),
+      title: '星海旅行 ' + i, id: 'local:' + i, author: '本地作者', tags: ['科幻', '题材' + i%30],
       downloads: [{kind:'txt',label:'整本下载'}]
     }));
-    books.push({...books[0], id:'local:extra', title:'科幻文摘', tags:['文学']});
-    export const pluginById = { local: { short: '文库', name: '本地文库' } };
+    books.push({...books[picks.length], id:'local:extra', title:'科幻文摘', tags:['文学']});
+    const local = { short: '文库', name: '本地文库' };
+    export const pluginById = { local, mojimoon: local };
     export const enabledPlugins = () => [{id:window.off?'off':'legado'}, {kind:'catalog', load:async()=>({books})}];
   `,
   '/src/lib/legado.js': `
@@ -124,10 +130,97 @@ try {
     const rows = page.locator('.result-list li');
     const fill = term => input.fill(term);
     const calls = () => page.evaluate(() => window.calls);
-    await page.locator('.prism-glass').waitFor();
+    const history = () => page.evaluate(() => JSON.parse(localStorage.getItem('librarium.search') || '[]'));
+    const box = page.locator('.search-hero .search-box');
+    await box.waitFor();
+    await input.focus();
+    assert.equal(await box.evaluate(el => getComputedStyle(el).outlineStyle), 'none');
+    await page.locator('.search-box[data-apart="true"]').waitFor();
+    const comicDrop = box.getByRole('button', {name:'筛选漫画结果'});
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll('.search-drop')].every(el => getComputedStyle(el.firstChild).opacity === '1'));
+    await page.screenshot({path:`${out}/idle-${width}.png`, scale:'css'});
+    const drops = await box.locator('.search-drop').evaluateAll(els => els.map(el => el.getBoundingClientRect().toJSON()));
+    assert(drops.every(r => r.width >= 44 && r.height >= 44) && drops[0].right < drops[1].left);
+    if (mobile) await comicDrop.tap();
+    else {
+      await input.press('Tab');
+      await page.keyboard.press('Tab');
+      assert(await comicDrop.evaluate(el => el.matches(':focus')));
+      await page.keyboard.press('Enter');
+    }
+    await box.getByRole('button',{name:'取消类型筛选'}).waitFor();
+    assert(await input.evaluate(el => el.matches(':focus')));
+    await input.press('Escape');
+    assert.equal(await box.locator('.search-scope').count(), 0);
+    assert.deepEqual(await calls(), []);
+
+    const books = page.locator('.search-books .search-book');
+    const covers = async () => {
+      await books.nth(7).waitFor();
+      assert.equal(await books.count(), 8);
+      return books.locator('img').evaluateAll(imgs => Promise.all(imgs.map(async img => {
+        await img.decode();
+        return img.src;
+      })));
+    };
+    const first = await covers();
+    const tile = page.locator('.search-category').first();
+    await tile.locator('feDisplacementMap').waitFor({state: 'attached'});
+    assert.match(await tile.locator('.surface-glass').evaluate(e => getComputedStyle(e).backdropFilter), /url\(.+lens-/);
+    if (!mobile) {
+      await tile.hover({ position: { x: 8, y: 8 } });
+      await page.waitForFunction(() => document.querySelector('.search-category').style.getPropertyValue('--rim-angle'));
+      assert.match(await tile.evaluate(el => getComputedStyle(el, '::after').backgroundImage), /conic-gradient/);
+    }
+    assert(await books.locator('img').evaluateAll(imgs => imgs.every(img => img.loading === 'eager')));
+    if (mobile) {
+      await page.setViewportSize({ width: 320, height: 740 });
+      await page.evaluate(() => { document.documentElement.style.fontSize = '20px'; });
+      const layout = await page.evaluate(() => {
+        const targets = document.querySelectorAll('.search-sources a, .search-action, .search-category');
+        const sized = [...targets].every(el => {
+          const r = el.getBoundingClientRect();
+          return r.width >= 44 && r.height >= 44 && r.left >= 0 && r.right <= innerWidth;
+        });
+        const tile = document.querySelector('.search-category');
+        return { sized, width: document.documentElement.scrollWidth,
+          title: getComputedStyle(document.querySelector('.search-hero h1')).fontSize,
+          edge: getComputedStyle(tile, '::after').pointerEvents,
+          depth: getComputedStyle(tile).boxShadow.includes('inset') };
+      });
+      assert.deepEqual(layout, {sized: true, width: 320, title: '42.5px', edge: 'none', depth: true});
+      await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
+      await page.setViewportSize({ width, height: 844 });
+    }
+    const strip = page.locator('.search-strip');
+    await books.first().press('ArrowRight');
+    assert(await books.nth(1).evaluate(el => el.matches(':focus')));
+    await page.keyboard.press('ArrowLeft');
+    assert(await books.first().evaluate(el => el.matches(':focus')));
+    if (mobile) {
+      await strip.evaluate(el => { el.scrollLeft = el.scrollWidth; });
+      await page.waitForFunction(() => document.querySelector('.search-strip').scrollLeft > 0);
+    }
+    await page.getByRole('button', {name:'换一批'}).click();
+    const second = await covers();
+    assert.equal(await strip.evaluate(el => el.scrollLeft), 0);
+    assert.equal(new Set([...first, ...second]).size, 16);
+    await books.first().click();
+    const suggested = page.getByRole('dialog', {name:/星海旅行/});
+    await suggested.getByText('整本下载').waitFor();
+    await suggested.getByRole('button', {name:'关闭'}).click();
+    await suggested.waitFor({state:'hidden'});
+    assert.deepEqual(await history(), []);
+    await page.locator('.search-category').filter({hasText:'科幻'}).click();
+    await stats.filter({hasText:'标签 · 137 本'}).waitFor();
+    assert.equal(await input.inputValue(), '科幻');
+    await box.getByRole('button', {name:'清空'}).click();
+    assert.deepEqual(await calls(), []);
     await page.getByRole('button',{name:'全部 32 个'}).click();
-    assert.equal(await page.locator('.search-idle .chip').count(),32);
+    assert.equal(await page.locator('.search-tags button:not([aria-expanded])').count(),32);
     await fill('星海');
+    assert.equal(await page.locator('.search-idle').count(), 0);
     await page.waitForFunction(() => window.calls.length > 0);
     await page.evaluate(() => window.setComics('甲'));
     await stats.filter({hasText:'139'}).waitFor();
@@ -190,13 +283,15 @@ try {
       const r = el.getBoundingClientRect();
       return r.height >= 44 && el.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
     })));
-    await page.getByRole('button',{name:/科幻/}).click();
+    const tags = page.locator('.search-tags button').filter({hasText:'科幻'});
+    if (!await tags.isVisible()) await page.getByRole('button',{name:'全部 32 个'}).click();
+    await tags.click();
     await stats.filter({hasText:'137'}).waitFor();
-    while (await rows.count() < 137) {
-      const count = await rows.count();
-      await page.locator('.mw-more').scrollIntoViewIfNeeded();
-      await page.waitForFunction(n=>document.querySelectorAll('.result-list li').length > n, count);
-    }
+    // 下一批可能在两次轮询之间挂完，末页不再显示「继续往下翻」。
+    await page.waitForFunction(() => {
+      document.querySelector('.mw-more')?.scrollIntoView({block:'end'});
+      return document.querySelectorAll('.result-list li').length >= 137;
+    });
     assert.equal(await rows.count(),137);
     assert.equal(await rows.locator('strong').filter({hasText:'科幻文摘'}).count(),0);
     assert.equal((await calls()).length,n);
@@ -208,6 +303,7 @@ try {
       await page.evaluate(() => window.scrollTo(0,0));
       await page.waitForTimeout(600);
       await screenshot('small');
+      assert.equal(await page.evaluate(() => window.innerWidth), 320);
       const targetSizes = await page.getByRole('radio').evaluateAll(items => items.map(el => [el.offsetWidth, el.offsetHeight]));
       assert(targetSizes.every(([w,h]) => w >= 44 && h >= 44));
     }
@@ -230,8 +326,23 @@ try {
     await detail.getByText('来源：本地文库').waitFor();
     await detail.getByRole('button', {name:'关闭'}).click();
     await detail.waitFor({state:'hidden'});
+    assert.deepEqual(await history(), ['星']);
+    await fill('星海');
+    await rows.first().locator('button').click();
+    await detail.getByRole('button', {name:'关闭'}).click();
+    await detail.waitFor({state:'hidden'});
+    await box.getByRole('button', {name:'清空'}).click();
+    assert.deepEqual(await history(), ['星海', '星']);
+    await page.getByRole('button', {name:'编辑记录'}).click();
+    await page.getByRole('button', {name:'删除记录：星', exact:true}).click();
+    await page.getByRole('button', {name:'完成编辑'}).click();
+    assert.deepEqual(await history(), ['星海']);
+    assert.equal(await page.getByRole('button', {name:/删除记录/}).count(), 0);
+    await page.getByRole('button', {name:'编辑记录'}).click();
+    await page.locator('.search-history').getByRole('button', {name:'清空'}).click();
+    assert.deepEqual(await history(), []);
     assert.deepEqual(errors,[]);
-    console.log(width,'pagination, filters, hidden page, source switch, cancellation, tag search passed');
+    console.log(width,'recommendations, history, pagination, filters, hidden page, source switch, cancellation, tag search passed');
     await page.close();
   }
 } finally {

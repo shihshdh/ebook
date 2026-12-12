@@ -21,6 +21,7 @@ import '/src/styles/tokens.css';
 import '/src/styles/base.css';
 import '/src/styles/light.css';
 import '/src/styles/mobile.css';
+import '/src/styles/cards.css';
 import '/src/lib/press.js';
 import Reader from '/src/pages/ComicReader.jsx';
 localStorage.setItem('librarium.comic.reader', JSON.stringify({ mode: 'page' }));
@@ -246,6 +247,7 @@ try {
   assert(Number(await slider.inputValue()) > 10);
   await page.screenshot({ path: out + '/slider.png' });
   await touch('End');
+  assert.match(await dock.evaluate(el => getComputedStyle(el).backdropFilter), /blur/);
   await page.evaluate(() => document.documentElement.classList.add('a11y-solid'));
   assert.equal(await dock.evaluate(el => getComputedStyle(el).backdropFilter), 'none');
   await tabs.nth(1).tap();

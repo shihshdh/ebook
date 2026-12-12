@@ -7,7 +7,7 @@ import { LiquidSpring, prefersReduced } from '../lib/motion.js';
 import { isIOS, mobileUI } from '../lib/native.js';
 import { useTheme } from '../lib/theme.js';
 import AccountMenu from './AccountMenu.jsx';
-import { DockLens } from './GlassControls.jsx';
+import { DockLens, Refraction } from './GlassControls.jsx';
 import GlassTabBar from './GlassTabBar.jsx';
 import { useRss } from '../lib/rss.js';
 
@@ -194,6 +194,7 @@ export default function NavBar({ hidden }) {
         </NavLink>
         <nav className="topnav glass" ref={topTrack} aria-label="主导航">
           <DockLens value={active} />
+          <Refraction />
           <Thumb refEl={topThumb} />
           {tabs.map((t, i) => (
             <NavLink key={t.to} to={t.to} end={t.to === '/'} data-tab className="topnav-item">
@@ -201,11 +202,13 @@ export default function NavBar({ hidden }) {
             </NavLink>
           ))}
         </nav>
-        <div className="topbar-side">
+        <div className="topbar-side glass" role="group" aria-label="账户与外观">
+          <Refraction />
           <AccountMenu />
-          <button className="theme-toggle glass" onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
+          <button className="theme-toggle" type="button" onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
             aria-label={theme === 'light' ? '切换到深色' : '切换到浅色'} title={theme === 'light' ? '深色' : '浅色'} data-mode={theme}>
-            <span className="tt-sun" aria-hidden="true" /><span className="tt-moon" aria-hidden="true" />
+            <Icon name="sun" size={22} stroke={1.8} className="tt-sun" />
+            <Icon name="moon" size={22} stroke={1.8} className="tt-moon" />
           </button>
         </div>
       </header>

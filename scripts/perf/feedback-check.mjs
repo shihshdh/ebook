@@ -26,6 +26,7 @@ const entry = `
   import '/src/styles/accounts.css';
   import '/src/styles/light.css';
   import '/src/styles/mobile.css';
+  import '/src/styles/cards.css';
   await idbSet('kv', 'comic:defaults', 999);
   await idbSet('kv', 'legado:defaults:1', 999);
   createRoot(document.getElementById('root')).render(<MemoryRouter><UIProvider>

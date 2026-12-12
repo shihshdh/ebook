@@ -1,11 +1,12 @@
 // Liquid Glass UI, https://liquidglass.onemorethink.dev/r/liquid-glass.json
 // See liquid-glass/LICENSE. React 18 keeps native button/link semantics and uses
 // the upstream WebGL2 layer, card optics and segmented lens for presentation.
-import { useSyncExternalStore } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { Link } from 'react-router-dom';
 import { GlassLayer } from './liquid-glass/glass-layer';
 import { GlassCard } from './liquid-glass/glass-card';
 import { GlassLens } from './liquid-glass/glass-lens';
+import { lensMap, supportsRefraction } from '../lib/glass-lens.ts';
 
 const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const opaque = window.matchMedia('(prefers-reduced-transparency: reduce)');
@@ -22,6 +23,39 @@ function subscribe(change) {
 }
 const useStatic = () => useSyncExternalStore(subscribe, () =>
   motion.matches || opaque.matches || document.documentElement.matches('.a11y-solid, .a11y-contrast'));
+
+// Pixel Reconstruction · GlassSurface。把折射层放在文字后面，保留原生按钮和手势。
+// 只给数量固定的导航和分类入口做位移贴图，滚动长列表不用逐项生成贴图。
+export function Refraction() {
+  const element = useRef(null);
+  const id = 'lens-' + useId().replace(/[^a-zA-Z0-9]/g, '');
+  const disabled = useStatic();
+  const [map, setMap] = useState(null);
+  useEffect(() => {
+    if (disabled || !supportsRefraction()) return;
+    const host = element.current.parentElement;
+    const observer = new ResizeObserver(() => {
+      const w = host.offsetWidth, h = host.offsetHeight;
+      if (!w || !h) return;
+      const r = Math.min(h / 2, parseFloat(getComputedStyle(host).borderTopLeftRadius) || h / 2);
+      const lens = lensMap(w, h, 'bar', { radius: r, bezel: Math.min(h * .42, r * 1.2 + 4) });
+      if (lens) setMap({ ...lens, w, h });
+    });
+    observer.observe(host);
+    return () => observer.disconnect();
+  }, [disabled]);
+  if (disabled) return null;
+  const filter = map && `url(#${id}) blur(2.5px) saturate(1.75) brightness(1.04)`;
+  return <span ref={element} className="surface-glass" aria-hidden="true" data-glass-skip=""
+    style={filter ? { WebkitBackdropFilter: filter, backdropFilter: filter } : undefined}>
+    {map && <svg width="0" height="0" focusable="false">
+      <filter id={id} x="0" y="0" width={map.w} height={map.h} filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" colorInterpolationFilters="sRGB">
+        <feImage href={map.url} width={map.w} height={map.h} preserveAspectRatio="none" result="map" />
+        <feDisplacementMap in="SourceGraphic" in2="map" scale={map.scale} xChannelSelector="R" yChannelSelector="G" />
+      </filter>
+    </svg>}
+  </span>;
+}
 
 // The docks own activation (including a tap on the already open tab). The
 // upstream lens handles only the optical layer, leaving native links intact.
@@ -40,14 +74,23 @@ export function GlassAction({ to, primary, children, className = '', ...props })
   </Tag>;
 }
 
-export function SearchSurface() {
+const searchOptics = {
+  outlineColor: '#294568', outlineAlpha: .15, outlineWidth: .85,
+  inner: .8, reflection: 1, caustic: .9, rim: 1.2, mirror: 1, saturation: 1.75,
+  shadow: .67, shadowSoftness: 2.1, shadowOffset: .66, shadowFlush: true,
+  dark: { tint: .45, tintColor: '#1a2739', outlineColor: '#ffffff', outlineAlpha: .28 },
+};
+
+export function SearchSurface({ apart }) {
   const disabled = useStatic();
-  return <GlassLayer disabled={disabled} backdrop=".search-page" tint={.67} blur={3} swell={false} />;
+  return <GlassLayer disabled={disabled} backdrop=".search-hero" tint={.44} blur={2.5} swell={false}
+    optics={searchOptics} droplet={apart ? 'apart' : 'merged'} />;
 }
 
+const featureOptics = { dispersion: .9, light: 1, cursorLight: true, rim: 1.15, refraction: 1.2, mirror: 1 };
 export function FeatureCard({ children }) {
   if (useStatic()) return <div className="pick glass">{children}</div>;
-  return <GlassCard tint={.52} className="pick glass">{children}</GlassCard>;
+  return <GlassCard tint={.38} optics={featureOptics} className="pick glass">{children}</GlassCard>;
 }
 
 export function AppearanceControl({ value, choose }) {
