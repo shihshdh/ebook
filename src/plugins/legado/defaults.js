@@ -9,18 +9,26 @@ export function defaultKeyOf(source) {
   return url.href;
 }
 
-export function mergeDefaults(existing, bundled, sourceIdOf, now = Date.now()) {
-  const list = [...existing];
-  const ids = new Set(list.map(entry => entry.id));
+export function missingDefaults(existing, bundled, sourceIdOf) {
+  const missing = [];
+  const ids = new Set(existing.map(entry => entry.id));
   const sites = new Set();
-  for (const entry of list) {
+  for (const entry of existing) {
     try { sites.add(defaultKeyOf(entry.source)); } catch { /* 保留用户的旧条目 */ }
   }
   for (const item of bundled.sources) {
     const site = defaultKeyOf(item.source), id = sourceIdOf(item.source);
     if (sites.has(site) || ids.has(id)) continue;
     sites.add(site); ids.add(id);
-    list.push({ id, source: structuredClone(item.source), check: structuredClone(item.check), enabled: true, addedAt: now, builtin: bundled.version });
+    missing.push({ id, ...item });
+  }
+  return missing;
+}
+
+export function mergeDefaults(existing, bundled, sourceIdOf, now = Date.now()) {
+  const list = [...existing];
+  for (const { id, source, check } of missingDefaults(existing, bundled, sourceIdOf)) {
+    list.push({ id, source: structuredClone(source), check: structuredClone(check), enabled: true, addedAt: now, builtin: bundled.version });
   }
   return list;
 }

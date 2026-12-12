@@ -3,11 +3,12 @@
 // 漫画在探索页「漫画」标签（ComicExplore）和搜索页（搜索池）里看；这一节管源：内置的默认源、从仓库再加、开关、设置、测一遍。
 import { useEffect, useState } from 'react';
 import Icon from './Icon.jsx';
+import SourceRecovery from './SourceRecovery.jsx';
 import { useUIActions } from '../lib/ui.jsx';
 import { ALLOWED, isSelfHosted } from '../comic/policy.js';
 import {
   REPOS, comicSupported, comicUnsupportedWhy, useComicSources, fetchIndex, newer, installSource, checkUpdates, setComicSourceEnabled, removeComicSource,
-  sourceSettings, setSourceSetting, runSettingCallback, testComicSources, previewOf,
+  sourceSettings, setSourceSetting, runSettingCallback, testComicSources, previewOf, missingComicSources, restoreComicSources,
 } from '../comic/sources.js';
 import { translateOn, setTranslateOn } from '../comic/translate.js';
 import { forgetComicLists } from '../comic/catalog.js';
@@ -196,9 +197,10 @@ export default function ComicSources() {
     return () => window.removeEventListener('librarium:comic-ui', on);
   }, [toast]);
 
-  const startTest = async () => {
+  const waiting = (list || []).filter(e => e.autoOff && !e.enabled);
+  const startTest = async (retryOnly = false) => {
     if (testing) { testing.ctl.abort(); return; }
-    const ids = list.map(e => e.id);
+    const ids = (retryOnly ? waiting : list).map(e => e.id);
     const ctl = new AbortController();
     setTesting({ done: 0, total: ids.length, ctl });
     try {
@@ -222,18 +224,17 @@ export default function ComicSources() {
       <div className="bs-head">
         <div>
           <h2 className="serif">漫画源</h2>
-          <p className="muted">
-            内置了 <a href="https://github.com/venera-app/venera-configs" target="_blank" rel="noreferrer">Venera</a> 的漫画源，在探索页的「漫画」标签里看推荐，搜索时漫画和小说一起出来。源脚本在隔离的沙箱里运行，碰不到书架和账户；成人站不收。
-            {list?.length ? <> 已添加 <span className="num">{list.length}</span> 个，启用 <span className="num">{list.filter(e => e.enabled).length}</span> 个。</> : ''}
-            关着的几个是测试时连不上的，点「测一遍」，在你的网络下能用的会自动打开。
-          </p>
+          {comicSupported && <p className="muted">
+            {list && <><span className="num">{list.length}</span> 个已添加 · <span className="num">{list.filter(e => e.enabled).length}</span> 个已启用<br /></>}
+            探索页展示推荐，搜索可找更多漫画。仅接入已审核的 <a href="https://github.com/venera-app/venera-configs" target="_blank" rel="noreferrer">Venera</a> 源。
+          </p>}
         </div>
         {comicSupported && (
           <div className="bs-actions">
             <button className={`btn sm ${catalog ? 'btn-gold' : ''}`} onClick={() => setCatalog(v => !v)} aria-expanded={catalog}><Icon name="plus" size={16} />更多源</button>
             {list?.length > 0 && <button className="btn sm" onClick={update} disabled={updating}><Icon name="download" size={16} />{updating ? '检查中…' : '检查更新'}</button>}
             {list?.length > 0 && (
-              <button className={`btn sm ${testing ? 'btn-gold' : ''}`} onClick={startTest} title="每个源真搜一次、打开第一本、取第一章的第一张图，都拿到才算能用">
+              <button className={`btn sm ${testing ? 'btn-gold' : ''}`} onClick={() => startTest()} title="每个源真搜一次、打开第一本、取第一章的第一张图，都拿到才算能用">
                 <Icon name={testing ? 'close' : 'refresh'} size={16} />{testing ? <>停止 <span className="num">{testing.done}/{testing.total}</span></> : '测一遍'}
               </button>
             )}
@@ -242,6 +243,8 @@ export default function ComicSources() {
       </div>
 
       {!comicSupported && <p className="bs-empty muted">{comicUnsupportedWhy}</p>}
+      {comicSupported && <SourceRecovery list={list} missing={missingComicSources} restore={restoreComicSources}
+        waiting={waiting.length} busy={updating || !!testing} retry={() => startTest(true)} />}
       {comicSupported && catalog && <Catalog installed={list} />}
       {comicSupported && list && !list.length && !catalog && <p className="bs-empty muted">没有漫画源了。点「更多源」，从 Venera 的源仓库里挑。</p>}
       {comicSupported && list?.length > 0 && <TranslateSwitch />}

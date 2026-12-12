@@ -90,11 +90,11 @@ export default function BookSheet() {
   useEffect(() => { setClosing(false); }, [book?.id]);
   useEffect(() => {
     if (!book) return;
-    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    const onKey = (e) => { if (e.key === 'Escape' && !document.documentElement.classList.contains('feedback-open')) close(); };
     window.addEventListener('keydown', onKey);
     document.documentElement.classList.add('sheet-open');
     pauseEffects(true);   // 底下的书页之河、光盘停帧：面板滑入不卡
-    const offBack = onBackButton(() => { close(); return true; });   // 安卓返回键先关面板
+    const offBack = onBackButton(() => { if (document.documentElement.classList.contains('feedback-open')) return false; close(); return true; });   // 安卓返回键先关面板
     return () => { window.removeEventListener('keydown', onKey); document.documentElement.classList.remove('sheet-open'); pauseEffects(false); offBack(); };
   }, [book?.id]);
 
@@ -113,29 +113,32 @@ export default function BookSheet() {
     const el = panel.current;
     if (!el || !isTouch()) return;
     const start = (e) => {
-      drag.current = null;
+      if (drag.current) end(e);
       if (e.touches.length !== 1 || e.target.closest('button,a')) return;
       const scroller = el.querySelector('.sheet-body');
       if (scroller && scroller.scrollTop > 0 && !e.target.closest('.sheet-grip')) return;
       const t = e.touches[0];
-      drag.current = { x: t.clientX, y: t.clientY, dy: 0, on: false, track: [[t.clientY, e.timeStamp]] };
+      drag.current = { x: t.clientX, y: t.clientY, height: el.offsetHeight || 600, scrim: el.parentElement?.querySelector('.sheet-scrim'), dy: 0, on: false, track: [[t.clientY, e.timeStamp]] };
     };
     const move = (e) => {
       const d = drag.current; if (!d) return;
+      if (e.touches.length !== 1) return end(e);
       const t = e.touches[0], dy = t.clientY - d.y, dx = t.clientX - d.x;
       if (!d.on) {
         if (dy <= 0 || Math.abs(dx) > dy) { drag.current = null; return; }   // 往上推 / 横着：交给滚动
         d.on = true;
+        el.getAnimations?.().forEach(a => { if (a.animationName === 'ios-sheet-in') a.finish(); });
+        el.dataset.pulling = '';
+        el.style.transition = 'none';
+        if (d.scrim) d.scrim.style.transition = 'none';
       }
       if (e.cancelable) e.preventDefault();
       d.dy = Math.max(0, dy);
       d.track.push([t.clientY, e.timeStamp]);
       if (d.track.length > 12) d.track.shift();
-      el.style.transition = 'none';
       el.style.transform = `translate3d(0,${d.dy}px,0)`;
       // 遮罩跟着往下拉一点点变淡（iOS 面板的手感）
-      const scrim = el.parentElement?.querySelector('.sheet-scrim');
-      if (scrim) scrim.style.opacity = String(Math.max(.15, 1 - d.dy / (el.offsetHeight || 600)));
+      if (d.scrim) d.scrim.style.opacity = String(Math.max(.15, 1 - d.dy / d.height));
     };
     const end = (e) => {
       const d = drag.current; drag.current = null;
@@ -143,16 +146,18 @@ export default function BookSheet() {
       const from = e.type === 'touchend' && d.track.find(([, t]) => e.timeStamp - t <= 100);
       const v = from && e.timeStamp - from[1] >= 8 ? (d.track.at(-1)[0] - from[0]) / (e.timeStamp - from[1]) : 0;
       // 关：面板停在手指松开的地方，关闭动画从这里接着往下滑（以前先跳回顶上再滑下去）
-      if (d.dy > 120 || v > .4) { close(); return; }   // 400px/s：比翻页（200px/s）高，关错了得重新找书
-      el.style.transition = ''; el.style.transform = '';
-      const scrim = el.parentElement?.querySelector('.sheet-scrim');
+      delete el.dataset.pulling;
+      el.style.transition = '';
+      if (e.type === 'touchend' && (d.dy > 120 || v > .4)) { close(); return; }   // 400px/s：比翻页（200px/s）高，关错了得重新找书
+      el.style.transform = '';
+      const scrim = d.scrim;
       if (scrim) { scrim.style.transition = 'opacity .3s ease'; scrim.style.opacity = ''; }
     };
     el.addEventListener('touchstart', start, { passive: true });
     el.addEventListener('touchmove', move, { passive: false });
     el.addEventListener('touchend', end, { passive: true });
     el.addEventListener('touchcancel', end, { passive: true });
-    return () => { el.removeEventListener('touchstart', start); el.removeEventListener('touchmove', move); el.removeEventListener('touchend', end); el.removeEventListener('touchcancel', end); };
+    return () => { end({ type: 'touchcancel' }); el.removeEventListener('touchstart', start); el.removeEventListener('touchmove', move); el.removeEventListener('touchend', end); el.removeEventListener('touchcancel', end); };
   }, [book?.id]);
 
   if (!book) return null;

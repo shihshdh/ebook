@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { prefersReduced } from "../lib/motion";
-import { tier, canWebGL2, watchFps } from "../lib/perf";
+import { useWebGL } from "../lib/perf";
 import { isLight } from "../lib/theme";
 import { mobileUI } from "../lib/native";
 import { FPS_ACTIVE, cappedRaf } from "../lib/frame";
@@ -52,15 +52,6 @@ function insetPolygon(points, inset) {
 }
 // 触屏：手指按在玻璃上拖（滚动时 touchmove 照样来）光就跟着走；刚进视野时自己扫一遍光，看得见碎玻璃的反光，扫完就停（省电）
 const coarse = () => matchMedia("(pointer: coarse)").matches;
-function canUseGlass() {
-  if (prefersReduced() || (coarse() && !mobileUI)) return false;
-  if (tier() === "low") return false;
-  try {
-    return canWebGL2();
-  } catch {
-    return false;
-  }
-}
 // 让出主线程：初始化拆成几段，每段之间浏览器可以先画一帧（首页的唱片照常转）
 const nextTask = () => new Promise(r => setTimeout(r, 0));
 /**
@@ -97,17 +88,9 @@ export default function PrismGlass({ title = [], lead = "", caption = "TRANSMISS
   const TITLE = title, LEAD = lead;
   const rootRef = useRef(null);
   const canvasRef = useRef(null);
-  const [mode, setMode] = useState("pending");
+  const [enabled, setEnabled] = useWebGL(canvasRef);
   useEffect(() => {
-    const change = () => setMode(canUseGlass() ? "glass" : "static");
-    const media = matchMedia('(prefers-reduced-motion: reduce)');
-    change();
-    window.addEventListener('librarium:tier', change);
-    media.addEventListener('change', change);
-    return () => { window.removeEventListener('librarium:tier', change); media.removeEventListener('change', change); };
-  }, []);
-  useEffect(() => {
-    if (mode !== "glass") return;
+    if (!enabled) return;
     const root = rootRef.current, canvas = canvasRef.current;
     if (!root || !canvas) return;
     // 初始化分几段做，段与段之间让出主线程（以前一口气做完，电脑上一百多毫秒，正赶上首页空闲时后台预渲染搜索页）。
@@ -123,12 +106,11 @@ export default function PrismGlass({ title = [], lead = "", caption = "TRANSMISS
       try {
         renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
       } catch {
-        setMode("static");
+        setEnabled(false);
         return;
       }
       disposers.push(() => renderer.dispose());
-      const quality = tier(), dpr = devicePixelRatio || 1;
-      renderer.setPixelRatio(quality === "ultra" ? Math.min(dpr * 1.25, 2.5) : quality === "high" ? Math.min(dpr, 2) : Math.min(dpr, 1.5));
+      renderer.setPixelRatio(Math.min((devicePixelRatio || 1) * 1.25, 2.5));
       // Neutral 不会把近黑底压成浑浊的灰（ACES 会），玻璃才清透
       renderer.toneMapping = THREE.NeutralToneMapping;
       const scene = new THREE.Scene();
@@ -184,25 +166,25 @@ export default function PrismGlass({ title = [], lead = "", caption = "TRANSMISS
       scene.add(key);
       const PALETTES = {
         dark: {
-          paper: "#0b0b0d",
-          ink: "#f4efe3",
+          paper: "#090b0f",
+          ink: "#f6f8fc",
           ink3: "#8b8d94",
-          glows: [["#d4af6a26", 0.34], ["#4f6f9622", 0.32], ["#ffffff0a", 0.22]],
+          glows: [["#68a4ec26", 0.34], ["#4f6f9622", 0.32], ["#ffffff0a", 0.22]],
           glass: { attenuationColor: "#ffffff", attenuationDistance: 12, envMapIntensity: 0.06, specularIntensity: 0.025, dispersion: 1.6 },
           key: 0.65,
           exposure: 1.05,
-          lead: "#b4b2ab"
+          lead: "#acafb3"
         },
         // 浅色：比页面底色略深一档的暖灰纸，玻璃几乎无色，靠更亮的环境反射勾出倒角；字用页面墨色
         light: {
-          paper: "#e9e2d3",
-          ink: "#2a241b",
-          ink3: "#7a705f",
-          glows: [["#d8b46c55", 0.36], ["#a9b8c84d", 0.32], ["#ffffffb0", 0.24]],
+          paper: "#e8eef6",
+          ink: "#111925",
+          ink3: "#626b77",
+          glows: [["#76a8e855", 0.36], ["#a9b8c84d", 0.32], ["#ffffffb0", 0.24]],
           glass: { attenuationColor: "#ffffff", attenuationDistance: 8, envMapIntensity: 0.62, specularIntensity: 0.3, dispersion: 1.1 },
           key: 1.2,
           exposure: 1.16,
-          lead: "#5d5446"
+          lead: "#49505a"
         }
       };
       const palette = () => PALETTES[isLight() ? "light" : "dark"];
@@ -317,7 +299,7 @@ export default function PrismGlass({ title = [], lead = "", caption = "TRANSMISS
         });
         renderer.render(scene, camera);
         // 第一帧画出来了才藏 HTML 标题：折射的字和 HTML 字在同一帧交接
-        if (!shown) { shown = true; root.setAttribute("data-ready", ""); watchFps(); if (coarse() && !prefersReduced()) { state.sweep = 1; state.sweepFrom = now; moving = true; } }
+        if (!shown) { shown = true; root.setAttribute("data-ready", ""); if (coarse() && !prefersReduced()) { state.sweep = 1; state.sweepFrom = now; moving = true; } }
         if (moving && state.visible && !document.hidden) fr.request(loop);
         else last = 0;
       };
@@ -381,8 +363,6 @@ export default function PrismGlass({ title = [], lead = "", caption = "TRANSMISS
         root.addEventListener("touchstart", touchMove, touchOpts); root.addEventListener("touchmove", touchMove, touchOpts);
         root.addEventListener("touchend", touchEnd, touchOpts); root.addEventListener("touchcancel", touchEnd, touchOpts);
       }
-      const lost = event => { event.preventDefault(); stop(); setMode('static'); };
-      canvas.addEventListener('webglcontextlost', lost);
       void document.fonts?.ready.then(() => {
         if (!disposed && sized) {
           paint();
@@ -400,7 +380,6 @@ export default function PrismGlass({ title = [], lead = "", caption = "TRANSMISS
         clearTimeout(relax);
         root.removeEventListener("touchstart", touchMove); root.removeEventListener("touchmove", touchMove);
         root.removeEventListener("touchend", touchEnd); root.removeEventListener("touchcancel", touchEnd);
-        canvas.removeEventListener('webglcontextlost', lost);
         root.removeAttribute('data-ready');
         shards.forEach((m) => m.geometry.dispose());
         glass.dispose();
@@ -418,7 +397,7 @@ export default function PrismGlass({ title = [], lead = "", caption = "TRANSMISS
       kick();
     })().catch(() => {
       cleanup();
-      if (!disposed) setMode("static");
+      if (!disposed) setEnabled(false);
     }).finally(() => { running = false; if (disposed) cleanup(); });
     // 还在初始化（等着色器编译）时卸载：等它停在下一个检查点再释放。马上释放渲染器的话，
     // three 还在轮询已删掉的着色器程序，永远等不到「编好」，每 10ms 空转一次
@@ -427,6 +406,6 @@ export default function PrismGlass({ title = [], lead = "", caption = "TRANSMISS
       if (!running) cleanup();
     };
   // lead、caption 是 HTML 字（不画进纹理）：它们变了不用重建 WebGL——以前书库一加载完、书源数一变，就整套拆掉重建一遍
-  }, [mode, title.join("\n")]);
-  return <section ref={rootRef} className={`prism-glass ${mode === "glass" ? "has-webgl" : "is-static"}`} style={{ height: mobileUI && height === "min(72vh, 640px)" ? "clamp(360px, 46svh, 420px)" : height, "--prism-lines": title.length }}><canvas ref={canvasRef} className="prism-canvas" aria-hidden="true" /><div className="prism-copy"><h2>{title.map((line, i) => <span key={i}>{line}</span>)}</h2></div>{lead && <p className="prism-lead">{lead}</p>}<div className="prism-children">{children}</div><small className="prism-caption">{caption}</small></section>;
+  }, [enabled, title.join("\n")]);
+  return <section ref={rootRef} className={`prism-glass ${enabled ? "has-webgl" : "is-static"}`} style={{ height: mobileUI && height === "min(72vh, 640px)" ? "clamp(360px, 46svh, 420px)" : height, "--prism-lines": title.length }}><canvas ref={canvasRef} className="prism-canvas" aria-hidden="true" /><div className="prism-copy"><h2>{title.map((line, i) => <span key={i}>{line}</span>)}</h2></div>{lead && <p className="prism-lead">{lead}</p>}<div className="prism-children">{children}</div><small className="prism-caption">{caption}</small></section>;
 }

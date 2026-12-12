@@ -1,9 +1,14 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import Icon from '../components/Icon.jsx';
+import FeedbackButton from '../components/FeedbackButton.jsx';
+import { AppearanceControl } from '../components/GlassControls.jsx';
 import NetDiag from '../components/NetDiag.jsx';
 import AccountPanel from '../components/AccountPanel.jsx';
 import LegadoSources from '../components/LegadoSources.jsx';
+import CatalogNotice from '../components/CatalogNotice.jsx';
+import { usePageActive } from '../lib/pageActive.js';
+import { prefersReduced } from '../lib/motion.js';
 const ComicSources = lazy(() => import('../components/ComicSources.jsx'));   // 漫画源一节按需加载，不进首屏的包
 import RssSources from '../components/RssSources.jsx';
 import { useSources } from '../lib/legado.js';
@@ -41,9 +46,27 @@ export default function Plugins() {
   const [refreshing, setRefreshing] = useState(false);
   const [theme, setTheme] = useThemePref();
   const sources = useSources();
-  // 顶栏头像菜单「管理账户」跳过来：滚到账户那一节
+  // 书源入口可能比按需加载的漫画区先到。只在前台定位，不能把其他页面滚走。
+  const active = usePageActive();
   const { hash } = useLocation();
-  useEffect(() => { if (hash === '#account') setTimeout(() => document.getElementById('account')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 120); }, [hash]);
+  useEffect(() => {
+    if (!active || !['#account', '#booksources', '#comicsources'].includes(hash)) return;
+    let frame, observer;
+    const locate = () => {
+      const el = document.getElementById(hash.slice(1));
+      if (!el) return false;
+      observer?.disconnect();
+      frame = requestAnimationFrame(() => el.scrollIntoView({
+        behavior: prefersReduced() ? 'auto' : 'smooth', block: hash === '#account' ? 'center' : 'start',
+      }));
+      return true;
+    };
+    if (!locate()) {
+      observer = new MutationObserver(locate);
+      observer.observe(document.querySelector('.plugins-page'), { childList: true, subtree: true });
+    }
+    return () => { observer?.disconnect(); cancelAnimationFrame(frame); };
+  }, [active, hash]);
 
   const toggle = (id) => {
     const next = !on.has(id);
@@ -53,7 +76,11 @@ export default function Plugins() {
   };
   const refresh = async () => {
     setRefreshing(true);
-    try { await loadLibrary({ force: true }); toast('书目已更新', { tone: 'ok' }); }
+    try {
+      const result = await loadLibrary({ force: true });
+      const problem = result.warning || (result.status === 'error' && result.message);
+      toast(problem || '书目已更新', { tone: problem ? 'error' : 'ok' });
+    }
     catch { toast('刷新失败', { tone: 'error' }); }
     setRefreshing(false);
   };
@@ -62,11 +89,13 @@ export default function Plugins() {
   return (
     <div className="page plugins-page">
       <header>
-        <p className="eyebrow">PLUGINS · SETTINGS</p>
-        <h1 className="serif page-title">插件</h1>
-        <p className="muted">书从哪里来，由插件决定。每个书源都是一个独立插件，可以单独开关。</p>
+        <div className="plugins-title-row">
+          <h1 className="serif page-title">插件</h1>
+          <FeedbackButton />
+        </div>
       </header>
 
+      <CatalogNotice lib={lib} />
       <section className="plugin-list">
         {PLUGINS.map((p, i) => (
           <article key={p.id} className={`plugin glass ${on.has(p.id) ? '' : 'is-off'}`} style={{ '--d': `${i * 80}ms` }}>
@@ -98,7 +127,7 @@ export default function Plugins() {
         ))}
       </section>
 
-      <LegadoSources />
+      <LegadoSources pluginOn={on.has('legado')} enable={() => toggle('legado')} />
       <Suspense fallback={null}><ComicSources /></Suspense>
       <RssSources />
 
@@ -106,12 +135,8 @@ export default function Plugins() {
         <h2 className="serif">账户</h2>
         <AccountPanel />
         <h2 className="serif">外观</h2>
-        <p className="muted">浅色是白天的象牙纸，深色是夜里的黑金；「跟随系统」随手机、电脑的深色模式自动切换。阅读器的纸张颜色在书里单独设置。</p>
-        <div className="seg seg-wide" role="radiogroup" aria-label="外观">
-          {[['light', '浅色'], ['dark', '深色'], ['system', '跟随系统']].map(([id, label]) => (
-            <button key={id} className="chip" role="radio" aria-checked={theme === id} aria-pressed={theme === id} onClick={() => setTheme(id)}>{label}</button>
-          ))}
-        </div>
+        <p className="muted">阅读纸张可在书内单独设置。</p>
+        <AppearanceControl value={theme} choose={setTheme} />
         <h2 className="serif">网络</h2>
         <NetDiag books={lib.books} />
         <dl className="plugin-facts about">

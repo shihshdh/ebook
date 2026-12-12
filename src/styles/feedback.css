@@ -1,0 +1,90 @@
+.plugins-title-row, .feedback-form header, .feedback-environment {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.plugins-title-row .feedback-entry {
+  min-height: 44px; padding: 0 16px; font-size: 15px; font-weight: 550; color: var(--accent);
+  box-shadow: inset 0 1px 1px #fff5, 0 0 0 .5px var(--line), 0 5px 16px -7px #00163540;
+}
+[data-theme="light"] .plugins-title-row .feedback-entry { color: var(--accent); }
+
+html.feedback-open { overflow: hidden; }
+.feedback-dialog {
+  --fb-blue: var(--accent); --fb-panel: rgba(28,31,38,.85); --fb-glint: #ffffff38;
+  --fb-ink: #f8faff; --fb-secondary: #c5cad4; --fb-track: #090e182e;
+  --fb-lens: #ffffff2b; --fb-line: #ffffff26;
+  position: fixed; inset: var(--visual-top, 0px) 0 auto; z-index: 300; margin: 0; border: 0;
+  width: 100%; max-width: none; height: var(--visual-height, 100vh); max-height: none;
+  padding: max(12px, var(--safe-t)) max(12px, var(--safe-r, 0px)) max(12px, var(--safe-b)) max(12px, var(--safe-l, 0px));
+  background: transparent; color: var(--fb-ink); font-family: var(--sans);
+}
+[data-theme="light"] .feedback-dialog {
+  --fb-blue: var(--accent); --fb-panel: rgba(248,250,255,.86); --fb-glint: #fff;
+  --fb-ink: #101521; --fb-secondary: #474f5e; --fb-track: #3b46670f;
+  --fb-lens: #ffffffde; --fb-line: #1627491c;
+}
+.feedback-dialog[open] { display: grid; place-items: center; background: #07132b4a; }
+.feedback-dialog::backdrop { background: transparent; }
+.feedback-form {
+  width: min(100%, 460px); min-width: 0; max-height: 100%; overflow-y: auto; overscroll-behavior: contain;
+  border: 1px solid var(--fb-line); border-radius: 30px; padding: 18px 22px 22px; line-height: 1.4;
+  background: radial-gradient(90% 60% at 12% 0, #73b4ff1a, transparent), var(--fb-panel);
+  -webkit-backdrop-filter: blur(26px) saturate(165%); backdrop-filter: blur(26px) saturate(165%);
+  box-shadow: inset 0 1px 1px var(--fb-glint), inset 0 -1px 1px #ffffff32, 0 22px 64px -20px #01112580;
+  animation: feedback-in 440ms var(--spring, var(--ease));
+}
+.feedback-form h2 { margin: 0; font: 650 23px/1.3 var(--sans); letter-spacing: .01em; }
+.feedback-form header .btn { min-height: 44px; width: 44px; padding: 0; color: var(--fb-secondary); }
+.feedback-form .btn:focus-visible, .feedback-form button:focus-visible { outline-color: var(--fb-blue); }
+.feedback-topics {
+  isolation: isolate; position: relative; display: grid; grid-template-columns: repeat(4,1fr);
+  background: var(--fb-track); border-radius: 999px; margin: 15px 0 20px;
+}
+.feedback-topics::before {
+  content: ''; position: absolute; inset: 3px auto 3px 3px; width: calc(25% - 6px);
+  border-radius: inherit; transform: translateX(calc(var(--topic) * (100% + 6px)));
+  background: var(--fb-lens); box-shadow: inset 0 1px 1px var(--fb-glint), 0 2px 7px -3px #00153752;
+  transition: transform 420ms var(--bounce, var(--ease-back));
+}
+.feedback-topics label { position: relative; display: grid; place-items: center; font-size: 14px; min-height: 44px; }
+.feedback-topics input { position: absolute; margin: 0; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.feedback-topics input:checked + span { color: var(--fb-blue); font-weight: 650; }
+.feedback-topics input:focus-visible + span { outline: 2px solid var(--fb-blue); outline-offset: 4px; border-radius: 6px; }
+.feedback-message { display: block; font-size: 15px; font-weight: 600; }
+.feedback-form textarea {
+  display: block; width: 100%; margin-top: 8px; resize: vertical; color: inherit;
+  font: 400 16px/1.5 var(--sans); padding: 12px 14px; border: 1px solid var(--fb-line);
+  background: var(--fb-track); border-radius: 17px; -webkit-user-select: text; user-select: text;
+}
+.feedback-form textarea:focus { border-color: var(--fb-blue); }
+.feedback-form textarea::placeholder { color: var(--fb-secondary); opacity: 1; }
+.feedback-environment { width: 100%; padding: 14px 0; border: 0; background: none; text-align: left; font-size: 15px; }
+.feedback-environment small, .feedback-note, .feedback-status {
+  display: block; margin: 3px 0 0; color: var(--fb-secondary); font-size: 13px; line-height: 1.5;
+}
+.feedback-environment i {
+  flex: none; padding: 3px; border-radius: 99px; width: 50px; height: 30px;
+  background: #868a964f; transition: background-color 260ms ease;
+}
+.feedback-environment i::after {
+  content: ''; display: block; width: 24px; height: 24px; border-radius: inherit;
+  background: #fff; box-shadow: 0 2px 5px #00163730; transition: transform 420ms var(--bounce, var(--ease-back));
+}
+.feedback-environment[aria-checked="true"] i { background: #1069d6; }
+.feedback-environment[aria-checked="true"] i::after { transform: translateX(20px); }
+.feedback-actions { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
+.feedback-actions .btn { min-height: 46px; font-size: 15px; padding: 0 15px; flex: 1; }
+.feedback-form .feedback-actions .feedback-submit {
+  flex: 1.8; border: none; color: var(--on-accent); font-weight: 600;
+  background: var(--action-fill); box-shadow: inset 0 1px 1px #ffffff70, 0 5px 14px -6px #0057c98c;
+}
+.feedback-status:not(:empty) { margin-top: 12px; color: var(--fb-blue); }
+@keyframes feedback-in { from { opacity: .35; transform: translateY(30px) scale(.96); } }
+@media (max-width: 560px) {
+  .feedback-dialog[open] { align-items: end; }
+  .feedback-form { padding: 14px 16px 18px; }
+}
+.a11y-solid .feedback-form { background: var(--sys-elevated); -webkit-backdrop-filter: none; backdrop-filter: none; }
+@media (prefers-reduced-motion: reduce) {
+  .feedback-form { animation: none; }
+  .feedback-form *, .feedback-form *::before, .feedback-form *::after { transition: none !important; }
+}

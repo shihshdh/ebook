@@ -56,7 +56,7 @@ function applyTheme(rendition, prefs) {
     // 宽高都交给比例自己算（书里常写死 width:100%，和限高叠在一起会让图比一页还宽，被一路推到几十页之后）
     img: { width: 'auto !important', height: 'auto !important', 'max-width': '100% !important', 'max-height': '82vh !important', 'object-fit': 'contain', display: 'block', margin: '0 auto', 'box-sizing': 'border-box' },
     svg: { 'max-width': '100% !important', 'max-height': '82vh !important' },
-    '::selection': { background: 'rgba(233,203,139,.35)' },
+    '::selection': { background: 'rgba(76,142,242,.32)' },
   });
   rendition.getContents().forEach(contents => { applyReaderFont(contents, prefs.readerFont); });
 }
@@ -67,7 +67,7 @@ export default function Reader() {
   const navigate = useNavigate();
   const [prefs, setPrefs] = usePrefs();
   const theme = READER_THEMES[prefs.readerTheme] || READER_THEMES.night;
-  const touch = useMemo(() => isTouch(), []);
+  const touch = useMemo(() => mobileUI || isTouch(), []);
   // WebKit suppresses document event callbacks inside script-disabled EPUB frames.
   // Keep that sandbox intact and handle paginated touch input outside the frame.
   const iosTouch = touch && isIOS;

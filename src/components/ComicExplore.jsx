@@ -7,13 +7,14 @@ import WorldSwitch from '../effects/WorldSwitch.jsx';
 import MasonryWall from '../effects/MasonryWall.jsx';
 import DiscShelf from '../effects/DiscShelf.jsx';
 import Cover from './Cover.jsx';
+import Icon from './Icon.jsx';
 import { useUIActions } from '../lib/ui.jsx';
 import { usePageActive } from '../lib/pageActive.js';
 import { WORLDS } from '../lib/library.js';
 import { comicSupported, comicUnsupportedWhy, useComicSources } from '../comic/sources.js';
 import { prefetchComic, useComicProgress } from '../comic/library.js';
 import { calm } from '../lib/calm.js';
-import { setComicPaneShown, useComicCollage, useComicList, useTopRated } from '../comic/catalog.js';
+import { setComicPaneShown, useComicCatalog } from '../comic/catalog.js';
 import { comicBook } from '../comic/book.js';
 import '../styles/comic.css';
 
@@ -32,14 +33,11 @@ export default function ComicExplore({ active, onChange, tabs, shown = true }) {
   useEffect(() => () => setComicPaneShown(false), []);
   const enabled = (sources || []).filter(e => e.enabled);
   const on = comicSupported && enabled.length > 0 && seenOnce;
-  const list = useComicList(on ? active || 'all' : null);
-  const all = useComicList(on ? 'all' : null);
-  const collage = useComicCollage(WORLDS, on);
+  const { list, all, collage, top } = useComicCatalog(on ? enabled : [], active || 'all', WORLDS);
   const recent = useComicProgress();
-  const top = useTopRated(on && !active);
   // 趁空闲先把光盘上的高分神作、书墙前面十几部的详情取好（存进本机）：点开时章节马上就有，不用等源（拷贝漫画一次 3.9 秒）。
   // 一部一部来，手在动就停（lib/calm.js）；这次运行里取过的不再取
-  const visibleBooks = on && pageActive && shown && list.done ? [...top, ...list.books.slice(0, 16)] : [];
+  const visibleBooks = on && pageActive && shown && list.done ? [...(active ? [] : top), ...list.books.slice(0, 16)] : [];
   useEffect(() => {
     if (!visibleBooks.length) return;
     let alive = true;
@@ -57,6 +55,8 @@ export default function ComicExplore({ active, onChange, tabs, shown = true }) {
     return () => { alive = false; };
   }, [visibleBooks.length > 0, active]);
   const world = WORLDS.find(w => w.id === active);
+  const failed = list.failed > 0;
+  const paused = list.paused && list.canLoadMore && !list.loadingMore;
   const settle = useCallback(() => {}, []);
 
   return (
@@ -67,24 +67,32 @@ export default function ComicExplore({ active, onChange, tabs, shown = true }) {
         <div className="filters-row">
           {tabs}
           <span className="filters-spacer" />
-          {on && <p className="filters-count muted cx-count">
-            <span className="num">{list.books.length.toLocaleString()}</span> 部{world ? ` · ${world.tag}` : ''}{!list.done && ' · 还在拉…'}
-          </p>}
+          {comicSupported && sources && <Link className="cx-sources" to="/plugins#comicsources"
+            aria-label={`管理漫画源，已启用 ${enabled.length} 个，共 ${sources.length} 个`}>
+            <Icon name="plugin" size={16} />漫画源 <span className="num">{enabled.length}/{sources.length}</span>
+            <Icon name="arrow" size={14} />
+          </Link>}
         </div>
+        {on && <div className="filters-count cx-count">
+          <span>{world && `${world.tag} · `}已加载 <span className="num">{list.books.length.toLocaleString()}</span> 部
+            {!list.done ? ' · 加载中' : list.cached ? ' · 含本地缓存' : list.pending ? ' · 正在匹配推荐' : ''}</span>
+          {failed && <button className="cx-retry" disabled={list.loadingMore} onClick={list.retry}>
+            <Icon name="refresh" size={14} />重试 {list.failed} 个失败的源
+          </button>}
+        </div>}
       </div>
 
       {!comicSupported && <p className="cx-status muted">{comicUnsupportedWhy}</p>}
       {comicSupported && sources && !enabled.length && (
         <div className="cx-empty glass">
-          <p className="muted">漫画源都关着。</p>
-          <Link className="btn btn-ghost sm" to="/plugins#comicsources">去插件页打开</Link>
+          <p className="muted">{sources.length ? '启用漫画源后即可浏览推荐。' : '添加漫画源后即可浏览推荐。'}</p>
         </div>
       )}
 
       {/* 高分神作：漫画页最显眼的位置，和首页「细腻之选」同一种光盘架（名单见 comic/famous.js 的 TOP_RATED） */}
       {on && !active && top.length > 0 && (
         <section className="cx-top">
-          <DiscShelf books={top} eyebrow="高分神作 · MASTERPIECES" onOpen={(b, el) => openBook(b, el)} />
+          <DiscShelf books={top} eyebrow="高分漫画" onOpen={(b, el) => openBook(b, el)} />
         </section>
       )}
 
@@ -108,10 +116,19 @@ export default function ComicExplore({ active, onChange, tabs, shown = true }) {
         </section>
       )}
 
-      {on && !list.books.length && <p className="cx-status muted">{list.done ? `${world ? `「${world.tag}」` : ''}这里暂时没有漫画：漫画源可能连不上，到插件页「测一遍」看看。` : '正在打开漫画书库…'}</p>}
+      {on && !list.books.length && list.done && <p className="cx-status muted" role="status">
+        {list.loadingMore ? '正在重新加载…' : failed ? '部分漫画源加载失败，请重试或检查漫画源设置。'
+          : list.pending ? '正在查找推荐漫画…' : world ? '当前漫画源没有这个分类的作品。' : '暂无推荐，可按书名搜索。'}
+      </p>}
       {on && list.books.length > 0 && <MasonryWall key={active || 'all'} books={list.books} onOpen={openBook} grow
-        onEnd={!list.exhausted ? list.more : undefined}
-        endNote={list.loadingMore ? '正在从各个漫画源取更多…' : list.exhausted ? '各个漫画源都翻到底了' : '继续往下翻…'} />}
+        onEnd={list.canLoadMore && !paused && !list.loadingMore ? list.more : undefined} />}
+      {on && list.books.length > 0 && (paused || (failed && !list.canLoadMore) || list.loadingMore) && (
+        <div className="cx-more">
+          {list.loadingMore ? <span role="status">正在加载…</span> : paused
+            ? <button className="btn sm" onClick={list.more}>继续加载</button>
+            : <button className="btn sm" onClick={list.retry}><Icon name="refresh" size={15} />重试 {list.failed} 个失败的源</button>}
+        </div>
+      )}
     </>
   );
 }

@@ -10,7 +10,7 @@ import { listComicSources, withSource } from './sources.js';
 import { fetchImage, fetchImageDirect } from './images.js';
 import { checkUrl } from './policy.js';
 import { measureSource, sourcePriority } from './source-metrics.js';
-import { requestBudget, transientComicError } from './request-budget.js';
+import { requestBudget, retryEarly, loadChapterImages } from './request-budget.js';
 import { coverLoader, firstCover } from './cover-loader.js';
 import { firstPageCache } from './first-page-cache.js';
 import { loadCover, saveCover, loadDetails, saveDetails } from './cover-cache.js';
@@ -43,20 +43,31 @@ function limiter(max) {
 const pageSlot = limiter(mobileUI ? 3 : 4);
 
 // ---------- 搜 ----------
-/** 在启用的漫画源里搜。每个源一有结果就 onResult({ source: {id, name, key}, comics, error })，全部结束后 resolve */
-export async function searchComics(keyword, { signal, onResult, timeout = 12000, concurrency = mobileUI ? 6 : 8 } = {}) {
-  const queue = (await listComicSources()).filter(e => e.enabled).sort((a,b)=>sourcePriority(a)-sourcePriority(b));
+/** 首次只搜一页。用户明确要更多时，按源续接页码或令牌，不重搜已结束的源。 */
+export async function searchComics(keyword, { signal, onResult, cursors, timeout = 12000, concurrency = mobileUI ? 6 : 8 } = {}) {
+  const queue = (await listComicSources()).filter(e => e.enabled && (!cursors || cursors.get(e.id)?.keyword === keyword))
+    .sort((a, b) => sourcePriority(a) - sourcePriority(b));
   await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
     for (let e; !signal?.aborted && (e = queue.shift());) {
       const source = { id: e.id, name: e.name, key: e.key };
       try {
-        const comics = await measureSource(e, () => requestBudget(bounded => withSource(e.id, async (box) => {
+        const prev = cursors?.get(e.id);
+        const page = prev?.page ?? 1;
+        const { comics, maxPage, next } = await measureSource(e, () => requestBudget(bounded => withSource(e.id, async (box) => {
           bounded.throwIfAborted();
+          if (box.meta.search === false) throw new Error('这个源不支持搜索');
           const options = box.meta.searchOptions.map(o => o.default);
-          return (await box.call('search', [keyword, options, 1, null], { signal: bounded, timeout })).comics;
+          return box.call('search', [keyword, options, page, prev?.next ?? null], { signal: bounded, timeout });
         }), { timeout, signal }));
-        const list = await localizeComics(comics, e.key);   // 外文源的书名、简介翻成中文（translate.js）
-        if (!signal?.aborted) onResult?.({ source, comics: list });
+        if (signal?.aborted) return;
+        const seen = new Set(prev?.seen);
+        const fresh = comics.filter(c => !seen.has(c.id) && seen.add(c.id));
+        // 有的站重复返回末页或同一个令牌。没有明确的翻页依据就不再请求。
+        const hasToken = next != null && next !== '' && next !== false;
+        const continues = hasToken ? next !== prev?.next : prev?.next == null && page < maxPage;
+        const cursor = fresh.length && continues ? { keyword, page: page + 1, next, seen } : null;
+        const list = fresh.length ? await localizeComics(fresh, e.key) : [];
+        if (!signal?.aborted) onResult?.({ source, comics: list, cursor });
       } catch (err) {
         if (!signal?.aborted) onResult?.({ source, comics: [], error: /超时|timed? ?out/i.test(err?.message) ? '超时' : (err?.message || '出错了').slice(0, 60) });
       }
@@ -66,15 +77,22 @@ export async function searchComics(keyword, { signal, onResult, timeout = 12000,
 
 // ---------- 详情、章节（这次运行里记着，来回翻不用重拉） ----------
 const details = new Map(), episodes = new Map();
-const remember = (map, key, load) => {
-  if (!map.has(key)) {
-    const p = load();
-    map.set(key, p);
-    p.catch(() => map.delete(key));   // 失败的不记，下次重试
-    if (map.size > 100) map.delete(map.keys().next().value);
-  }
-  return map.get(key);
-};
+function remember(map, key, load, { refresh = false, ttl = Infinity } = {}) {
+  const hit = map.get(key);
+  if (hit && (hit.pending || (!refresh && Date.now() < hit.expires))) return hit.promise;
+  // 预加载和点击共用进行中的请求。被淘汰的旧请求不能改写同键的新结果。
+  const entry = { pending: true };
+  const forget = () => { if (map.get(key) === entry) map.delete(key); };
+  entry.promise = Promise.resolve().then(() => load(entry, forget));
+  entry.promise.then(() => {
+    entry.pending = false;
+    entry.expires = Date.now() + ttl;
+  }, forget);
+  map.delete(key);
+  map.set(key, entry);
+  if (map.size > 100) map.delete(map.keys().next().value);
+  return entry.promise;
+}
 /** @returns {Promise<{title, subtitle, cover, description, tags: [string, string[]][], chapters: {id, title, group}[], single, updateTime}>} */
 // 详情存在本机（cover-cache.js）：有的源取一次要 3–4 秒（拷贝漫画、漫画柜），点开一部看过 / 找过的漫画不该再干等。
 // 存的有章节就马上用；存了超过 6 小时的，同时在后台重取一份换上（新出的话下次打开就有）。没章节的不存（多半是被下架，下次再试）
@@ -83,34 +101,33 @@ const DETAIL_FRESH = 6 * 3600e3, DETAIL_KEEP = 14 * 864e5;
 const fetchDetails = (sourceId, comicId) => {
   let received;
   return requestBudget(async signal => {
-  const started = Date.now();
-  const once = () => withSource(sourceId, box => {
-    signal.throwIfAborted();
-    return box.call('info', [comicId], { timeout: 12000, signal });
-  });
-  let d;
-  try { d = await once(); }
-  catch (error) {
-    signal.throwIfAborted();
-    // Retry only an early transient failure; never start another full timeout.
-    if (!transientComicError(error) || Date.now() - started > 3000) throw error;
-    await new Promise(r => setTimeout(r, 400));
-    signal.throwIfAborted(); d = await once();
-  }
-  received = bestLanguage(d);
-  return localizeDetails(d, sourceId);
+    const d = await retryEarly(() => withSource(sourceId, box => {
+      signal.throwIfAborted();
+      return box.call('info', [comicId], { timeout: 12000, signal });
+    }), signal);
+    received = bestLanguage(d);
+    return localizeDetails(d, sourceId);
   }, { fallback: () => received });
 };
-export const comicDetails = (sourceId, comicId) => remember(details, `${sourceId}|${comicId}`, async () => {
-  const key = `${sourceId}|${comicId}`, saved = await loadDetails(key), now = Date.now();
-  if (saved && now - saved.at < DETAIL_KEEP && chaptersOf(saved.v).length) {
-    if (now - saved.at > DETAIL_FRESH) fetchDetails(sourceId, comicId).then(d => { if (chaptersOf(d).length) { saveDetails(key, d); details.set(key, Promise.resolve(d)); } }, () => {});
-    return saved.v;
-  }
-  const d = await fetchDetails(sourceId, comicId);
-  if (chaptersOf(d).length) saveDetails(key, d);
-  return d;
-});
+export function comicDetails(sourceId, comicId, { refresh = false } = {}) {
+  const key = `${sourceId}|${comicId}`;
+  return remember(details, key, async (entry, forget) => {
+    const saved = !refresh && await loadDetails(key);
+    const age = saved && Date.now() - saved.at;
+    if (saved && age < DETAIL_KEEP && chaptersOf(saved.v).length) {
+      if (age > DETAIL_FRESH) fetchDetails(sourceId, comicId).then(d => {
+        if (details.get(key) !== entry || !chaptersOf(d).length) return;
+        saveDetails(key, d);
+        entry.promise = Promise.resolve(d);
+      }, () => {});
+      return saved.v;
+    }
+    const d = await fetchDetails(sourceId, comicId);
+    if (!chaptersOf(d).length) forget();
+    else if (details.get(key) === entry) saveDetails(key, d);
+    return d;
+  }, { refresh, ttl: DETAIL_FRESH });
+}
 /** 提前取详情（手指按下一部漫画、光盘转到跟前）：点开时章节已经在了。取不到不报错 */
 export function prefetchComic(book) {
   const c = book?.comics?.find(x => !coversBlocked(x.sourceId)) || book?.comics?.[0];
@@ -127,13 +144,54 @@ export function prefetchChapter(sourceId, comicId, epId, page = 0) {
   }).catch(() => {});
 }
 /** 某一话的图片地址。epId 为 null：整本一卷 */
-export const chapterImages = (sourceId, comicId, epId) => remember(episodes, `${sourceId}|${comicId}|${epId}`,
-  () => requestBudget(signal => withSource(sourceId, box => { signal.throwIfAborted(); return box.call('ep', [comicId, epId], { timeout: 15000, signal }); }).then(r => r.images), { timeout: 15000, message: '章节目录响应超时，请重试或切换漫画源' }));
+export function chapterImages(sourceId, comicId, epId, { refresh = false } = {}) {
+  // 签名图址有时效，不能一直复用到应用退出。重试与沙箱启动共用 15 秒。
+  const key = JSON.stringify([sourceId, comicId, epId]);
+  return remember(episodes, key, () => requestBudget(signal => loadChapterImages(() =>
+    withSource(sourceId, box => {
+      signal.throwIfAborted();
+      return box.call('ep', [comicId, epId], { timeout: 15000, signal });
+    }), signal), { timeout: 15000, message: '章节目录响应超时，请重试或切换漫画源' }),
+  { refresh, ttl: 5 * 60000 });
+}
 
 /** 详情里的章节按阅读顺序编号：章节为空且是整本一卷时给一个「全一卷」 */
 export const chaptersOf = (d) => (d.single ? [{ id: null, title: '全一卷', group: '' }] : d.chapters);
 
 // ---------- 图 ----------
+/** 当前阅读窗口共用同一份地址。图床拒绝旧地址时，等用户重试再更新，保留已上屏的页。 */
+export function chapterPageLoader(sourceId, comicId, epId, images, onRefresh) {
+  const expired = new Map();
+  return async (i, { signal, front }) => {
+    signal.throwIfAborted();
+    if (expired.get(i) === images[i]) {
+      let fresh;
+      try { fresh = await chapterImages(sourceId, comicId, epId, { refresh: true }); }
+      catch (error) {
+        if (/不在当前目录|刷新目录/.test(error.message)) throw Object.assign(new Error(error.message), { reopen: true });
+        throw error;
+      }
+      signal.throwIfAborted();
+      if (fresh.length !== images.length) throw Object.assign(new Error('章节页数已变化'), { reopen: true });
+      const changed = [...expired.keys()].filter(n => fresh[n] !== images[n]);
+      images = fresh;
+      for (const n of changed) expired.delete(n);
+      onRefresh?.(changed);
+    }
+    const url = images[i];
+    try { return await pageURL(sourceId, url, { comicId, epId, signal, front }); }
+    catch (error) {
+      if (/图片 HTTP (403|404|410)\b|取到的不是图片/.test(error.message)) {
+        signal.throwIfAborted();
+        // A slow request may still be returning the old signature after refresh.
+        if (url !== images[i]) return pageURL(sourceId, images[i], { comicId, epId, signal, front });
+        expired.set(i, url);
+      }
+      throw error;
+    }
+  };
+}
+
 /** 取一张正文图：返回 blob 地址，用完调用方自己 URL.revokeObjectURL */
 export async function pageURL(sourceId, url, { comicId, epId, signal, front } = {}) {
   const blob = await requestBudget(async bounded => {

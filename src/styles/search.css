@@ -1,0 +1,45 @@
+.search-sources {
+  display: inline-flex; align-items: center; gap: clamp(8px, 2.6vw, 20px); pointer-events: auto;
+  font: 500 clamp(12px, 3.2vw, 14px) var(--sans); white-space: nowrap;
+}
+.search-sources a {
+  display: inline-flex; align-items: center; min-height: 44px; gap: 2px;
+  color: var(--accent); text-decoration: none;
+}
+.search-sources a svg { transition: transform var(--d-state) var(--ease); }
+.search-sources a:is(:focus-visible, :hover) svg { transform: translateX(3px); }
+.search-page .prism-lead { margin-top: -10px; left: 2%; right: 2%; }
+.search-result-tools {
+  display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: center; justify-content: space-between; margin-bottom: 12px;
+}
+.search-result-tools .results-count { margin: 0; color: var(--muted-ink); }
+.search-segments {
+  position: relative; isolation: isolate; display: flex; width: min(100%, 332px);
+  padding: 4px; border-radius: 26px; background: var(--bg-2); box-shadow: inset 0 1px 3px #10284a1c;
+}
+.search-segments button {
+  position: relative; flex: 1; isolation: isolate; height: 44px; padding: 0 4px; color: var(--ink2);
+  border: 0; background: none; font-size: 14px; font-weight: 550;
+}
+.search-segments:not([data-glass-traveling]) button[aria-checked="true"] { color: var(--accent); }
+.search-segments [data-glass-highlight] {
+  position: absolute; inset: 0; z-index: -1; border-radius: 22px;
+  background: var(--sys-elevated, var(--bg)); box-shadow: inset 0 1px 1px #fff5, 0 2px 8px #05132626;
+}
+[data-theme="dark"] .search-segments [data-glass-highlight] { background: #1f3149; }
+.search-segments[data-glass-moving] [data-glass-highlight] { opacity: 0; }
+.search-page .remote-errors { color: var(--muted-ink); margin: 0 0 8px; overflow-wrap: anywhere; }
+.search-page .remote-errors summary { line-height: 2.5; }
+.search-page .remote-errors ul { max-height: 12rem; overflow: auto; }
+.search-next { margin: 24px auto; display: grid; justify-items: center; gap: 8px; }
+.search-next .btn { min-height: 44px; }
+@media (max-width: 600px) {
+  .search-segments { width: 100%; }
+  .search-result-tools .results-count { margin-top: 6px; }
+}
+@media (max-width: 360px) {
+  .search-page .prism-lead { margin-top: 3px; }
+  .search-sources { gap: 7px; }
+  .search-sources a { gap: 0; }
+  .search-sources a svg { display: none; }
+}

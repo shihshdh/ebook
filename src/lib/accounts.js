@@ -3,7 +3,7 @@
 //
 // 哪些跟着账户走、哪些属于这台设备：
 //   账户：IndexedDB 的 shelf / blob / bookmarks、kv 里的 notes:*；localStorage 里经 acctKey() 的键
-//   设备：书目缓存、封面缓存、网络测速、画质学习、下载监视、开屏标记
+//   设备：书目缓存、封面缓存、网络测速、下载监视、开屏标记
 //
 // 默认账户 id 是 'default'，用的就是原来不带后缀的键和 'librarium' 数据库——老用户升级后数据原样都在，不用迁移。
 // 其它账户：localStorage 键加 "@<id>" 后缀，IndexedDB 用 'librarium@<id>'。
@@ -15,8 +15,8 @@ const REG = 'librarium.accounts';
 const UNLOCKED = 'librarium.unlocked';          // sessionStorage：本次打开已解锁的账户
 export const DEFAULT_ID = 'default';
 
-// 头像底色：和生成封面同一套书衣色
-export const AVATAR_COLORS = ['#7a2a30', '#1d4d4a', '#27375e', '#3a4a2c', '#4b2f57', '#6d4a1f', '#3b342c', '#9a6f2a'];
+// 头像底色。更换默认色不覆盖已保存的个人选择。
+export const AVATAR_COLORS = ['#7a2a30', '#1d4d4a', '#27375e', '#3a4a2c', '#4b2f57', '#3c506a', '#323941', '#255798'];
 
 const blank = () => ({
   current: DEFAULT_ID,

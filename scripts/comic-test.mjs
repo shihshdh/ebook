@@ -7,7 +7,7 @@
 //
 // 沙箱代码（src/comic/runtime/sandbox.js）照 vite.config.js 的 inline-script 一样用 esbuild 打包，放进 vm 里跑；
 // DOMParser 用 linkedom。主页面那一侧（host.js 的 http）在这里照着写了一份：Node 里没有 iframe。
-// _venera_.js 没有许可证，不放进仓库：第一次跑时按固定提交下载，缓存到系统临时目录。
+// 离线回归直接用随包运行时，不访问源站或下载脚本。
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import http from 'node:http';
@@ -15,10 +15,9 @@ import https from 'node:https';
 import tls from 'node:tls';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
+import defaults from '../src/comic/default-sources.js';
 import { build } from 'esbuild';
 import { DOMParser } from 'linkedom';
 import { decodeBytes, declaredCharset } from '../src/lib/charset.js';
@@ -46,14 +45,6 @@ async function download(owner, repo, ref, path) {
     catch (e) { last = e; }
   }
   throw last;
-}
-async function veneraRuntime() {
-  const dir = join(tmpdir(), 'ebook-comic-test'), file = join(dir, `_venera_.${VENERA.commit.slice(0, 8)}.js`);
-  try { return await readFile(file, 'utf8'); } catch {}
-  const code = await download(VENERA.owner, VENERA.repo, VENERA.commit, '_venera_.js');
-  await mkdir(dir, { recursive: true });
-  await writeFile(file, code);
-  return code;
 }
 
 // ---------- 沙箱：和 vite 插件一样打包，放进 vm ----------
@@ -105,7 +96,7 @@ async function openSandbox({ code, runtime, data = {}, fetcher, globals = {}, en
 
 const tests = [];
 const test = (name, run) => tests.push({ name, run });
-const runtime = await veneraRuntime();
+const runtime = defaults.runtime;
 
 // ---------- 假源 ----------
 const enc = (s) => new TextEncoder().encode(s);
@@ -186,6 +177,18 @@ test('详情：表单请求体、分组章节、标签', async () => {
   assert.equal(d.recommend[0].title, '推荐');
 });
 
+test('ykmh：按脚本嵌套的 headers 发送章节请求', async () => {
+  const { code } = defaults.sources.find(s => s.key === 'ykmh');
+  const box = await openSandbox({ code, runtime, fetcher: async req => ({
+    status: 200, url: req.url, headers: {},
+    bytes: enc('var chapterImages = ["https://reader.fixture/p1.jpg"];'),
+  }) });
+  const result = await box.call('ep', 'book', 'https://reader.fixture/chapter');
+  assert.deepEqual(result.images, ['https://reader.fixture/p1.jpg']);
+  assert.match(box.sent[0].headers['User-Agent'], /iPhone/);
+  assert.equal(box.sent[0].headers.headers, undefined);
+});
+
 test('章节：hmac 签名、AES-CBC 不去填充、源自己的 UA、设置改了立即生效', async () => {
   const box = await fixture();
   await box.call('setSetting', 'quality', 'low');
@@ -196,6 +199,53 @@ test('章节：hmac 签名、AES-CBC 不去填充、源自己的 UA、设置改�
   assert.equal(box.sent[0].headers['user-agent'], 'FixtureUA/1.0');
   assert.equal(box.sent[0].headers['User-Agent'], undefined, '源写了 UA 就不再加默认的');
   assert.deepEqual(box.saved.at(-1), ['settings', { quality: 'low' }]);
+});
+
+test('zerobyw：旧目录冷启动、跨书预取与并发章节使用各自的真实章号', async () => {
+  const { code } = defaults.sources.find(s => s.key === 'zerobyw');
+  const details = [], views = [];
+  const box = await openSandbox({
+    code, runtime, data: { resolved_domain: JSON.stringify({ domain: 'reader.fixture' }) },
+    fetcher: async req => {
+      const url = new URL(req.url);
+      assert.equal(url.hostname, 'reader.fixture');
+      let html = '';
+      if (url.pathname === '/pc/details/') {
+        const id = url.searchParams.get('kuid');
+        details.push(id);
+        if (id === '44' && details.filter(k => k === id).length === 1) {
+          return { status: 503, url: req.url, headers: {}, bytes: enc('暂时不可用') };
+        }
+        html = `<a href="?zjid=${id}01">第一话</a>
+          <div class="chapter-list-separator"></div>
+          <a href="?zjid=${id}02">第二话</a>`;
+      }
+      if (url.pathname === '/pc/view/index.php') {
+        const zjid = url.searchParams.get('zjid');
+        views.push(zjid);
+        html = `<img src="https://tupa.zerobyw33.com/${zjid}.jpg">`;
+      }
+      return { status: 200, url: req.url, headers: { 'content-type': 'text/html' }, bytes: enc(html) };
+    },
+  });
+  const read = async (id, index) => {
+    const { images } = await box.call('ep', id, index);
+    assert.deepEqual(images, [`https://tupa.zerobyw33.com/${id}0${Number(index) + 1}.jpg`]);
+  };
+  // 磁盘上已有目录，重启后读两话，只需一次详情请求重建映射。
+  await Promise.all([read('11', '0'), read('11', '1')]);
+  assert.deepEqual(details, ['11']);
+  await Promise.all([box.call('info', '22'), box.call('info', '33')]);
+  await Promise.all([read('22', '0'), read('33', '0'), read('11', '1')]);
+  assert.deepEqual(details.sort(), ['11', '22', '33']);
+  assert.deepEqual(views.sort(), ['1101', '1102', '1102', '2201', '3301']);
+  await assert.rejects(box.call('ep', '44', '0'), /不在当前目录/);
+  await read('44', '0');
+  assert.equal(views.at(-1), '4401');
+  await assert.rejects(box.call('ep', '44', '2'), /不在当前目录/);
+  assert.equal(views.at(-1), '4401', '缺少章号时不应发送未经转换的顺序号');
+  await read('44', '1');
+  assert.equal(details.filter(id => id === '44').length, 3, '目录不全时重试重新取详情');
 });
 
 test('图片：onImageLoad 的请求头、onResponse 解密', async () => {
@@ -307,6 +357,34 @@ test('nativeRequest raw：三个平台都给原始字节和小写的响应头', 
       assert.equal(r.headers['cf-mitigated'], 'challenge', platform);
       assert.equal((platform === 'capacitor' ? seen[0] : seen[1]).headers.Referer, 'https://a.test/', platform);
     } finally { globalThis.fetch = realFetch; }
+  }
+});
+
+test('Capacitor 漫画章节：区分原始字节与桥接已解析的 JSON', async () => {
+  const chapter = { images: ['https://reader.fixture/第一张.jpg'] };
+  const json = JSON.stringify(chapter);
+  const encoded = Buffer.from(json).toString('base64');
+  for (const os of ['android', 'ios']) {
+    globalThis.window = { Capacitor: { isNativePlatform: () => true, getPlatform: () => os } };
+    const { nativeRequest } = await import(`../src/lib/native.js?comic-bridge=${os}`);
+    delete globalThis.window;
+    const cases = [
+      ['application/vnd.api+json; charset=utf-8', 200, encoded, json],
+      ['application/problem+json', 200, encoded, json],
+      ['application/json; charset=utf-8', 200, chapter, json],
+      ['application/json', 200, 'hello', '"hello"'],
+      ['application/vnd.api+json', 403, os === 'android' ? chapter : encoded, json],
+      ['text/html', 503, os === 'android' ? 'busy' : btoa('busy'), 'busy'],
+    ];
+    for (const [type, status, data, expected] of cases) {
+      globalThis.__comicNativeMock = async () => ({
+        headers: { 'Content-Type': type }, status, data,
+        ...(os === 'android' && status >= 400 ? { error: true } : {}),
+      });
+      const result = await nativeRequest({ url: 'https://reader.fixture/chapter', raw: true });
+      assert.equal(result.status, status);
+      assert.equal(new TextDecoder().decode(result.bytes), expected, os + ' ' + type);
+    }
   }
 });
 

@@ -6,8 +6,8 @@
 //   世界：这个世界的名作，然后奇幻 / 校园 / 科幻 / 恋爱 / 悬疑（和轻小说同一套 WORLDS）——在每个源的分类里找名字对得上的那个
 //         （奇幻 ← 奇幻、魔幻、玄幻、异世界……），各取第一页，同样交错合并
 //   这次运行里记着：切世界、来回切标签不重拉
-import { useEffect, useState } from 'react';
-import { listComicSources, withSource } from './sources.js';
+import { useEffect, useSyncExternalStore } from 'react';
+import { withSource } from './sources.js';
 import { comicBook } from './book.js';
 import { FAMOUS, TOP_RATED } from './famous.js';
 import SEED from './famous-seed.js';
@@ -44,9 +44,14 @@ const paneWaiters = [];
 export function setComicPaneShown(v) { paneShown = v; if (v) paneWaiters.splice(0).forEach(fn => fn()); }
 const whenShown = () => (paneShown ? Promise.resolve() : new Promise(r => paneWaiters.push(r)));
 // 探索书单、分类：漫画那半看得见、用户的手停下来再开工（lib/calm.js）
-const slot = job => pool4(() => whenShown().then(() => calm()).then(() => requestBudget(job, { timeout: TIMEOUT })));
+const slot = (scope, job) => pool4(async () => {
+  scope.signal.throwIfAborted();
+  await whenShown();
+  await calm();
+  return requestBudget(job, { timeout: TIMEOUT, signal: scope.signal });
+});
 
-/** 各源的列表交错合并：第 1 个源的第 1 本、第 2 个源的第 1 本……同名（作者对得上或没写）的合成一条。
+/** 各源的列表交错合并：第 1 个源的第 1 本、第 2 个源的第 1 本……同名的合成一条。
  *  封面取不到的源（包子漫画）排在后面一轮：书墙前几屏都是有封面的；它的书和前面同名的照样并进去（多一个可换的源） */
 function blend(perSource) {
   const out = [], byTitle = new Map();
@@ -72,50 +77,49 @@ function blend(perSource) {
   return out;
 }
 
-const categories = new Map();   // 源 → Promise<[{ label, category, param }]>
-const categoriesOf = (id, signal) => {
+const categoriesOf = ({ categories }, id, signal) => {
   if (!categories.has(id)) {
     const p = withSource(id, box => { signal?.throwIfAborted(); return box.call('categories', [], { timeout: TIMEOUT, signal }); });
-    p.catch(() => categories.delete(id));
+    const forget = () => { if (categories.get(id) === p) categories.delete(id); };
     categories.set(id, p);
+    // 沙箱启动卡住时，外层截止时间到达也要丢掉悬挂的 Promise，才有机会重试。
+    signal.addEventListener('abort', forget, { once: true });
+    p.then(() => signal.removeEventListener('abort', forget), forget);
   }
   return categories.get(id);
 };
 
-/** 一个源在这个书单里给的漫画（'all' 或世界 id）；源出错、没有对得上的分类就是空的 */
 // 一个源在这个书单里的下一页（'all' 或世界 id）。cur：翻到哪了（{ index, page }，第一次是 undefined）。
 //   全部：先翻这个源的第一个探索页，翻完（没东西、到 maxPage、或者是不能翻页的「单页多分区」）换它的下一个探索页
 //   世界：分类名对得上的那个分类，一页页往后翻
-// 返回 { comics, cur: 下一次从哪接着（null：这个源翻完了） }；出错就当翻完了
-async function fromSource(source, key, cur) {
-  try {
-    if (key === 'all') {
-      return await slot(signal => measureSource(source, () => withSource(source.id, async box => {
-        signal.throwIfAborted();
-        const ex = box.meta.explore;
-        let { index = 0, page = 1 } = cur || {};
-        while (index < ex.length) {
-          const { parts, maxPage } = await box.call('explore', [index, page], { timeout: TIMEOUT, signal });
-          const seen = new Set(), comics = parts.flatMap(p => p.comics).filter(c => !seen.has(c.id) && seen.add(c.id));
-          const single = ex[index].type === 'singlePageWithMultiPart' || (maxPage && page >= maxPage);
-          const next = !comics.length || single ? { index: index + 1, page: 1 } : { index, page: page + 1 };
-          if (comics.length) return { comics, cur: next.index < ex.length ? next : null };
-          ({ index, page } = next);
-        }
-        return { comics: [], cur: null };
-      })));
-    }
-    const words = WORLD_WORDS[key];
-    const cat = (await slot(signal => measureSource(source, () => categoriesOf(source.id, signal)))).find(c => words.test(c.label));
-    if (!cat) return { comics: [], cur: null };
-    const page = cur?.page || 1;
-    const { comics, maxPage } = await slot(signal => measureSource(source, () => withSource(source.id, box => { signal.throwIfAborted(); return box.call('category', [cat.category, cat.param, page], { timeout: TIMEOUT, signal }); })));
-    return { comics, cur: comics.length && (!maxPage || page < maxPage) ? { page: page + 1 } : null };
-  } catch { return { comics: [], cur: null }; }
+// null 才是翻完。出错交给上层保留原游标，手动重试时接着取这一页。
+async function fromSource(scope, source, key, cur) {
+  if (key === 'all') {
+    return slot(scope, signal => measureSource(source, () => withSource(source.id, async box => {
+      signal.throwIfAborted();
+      const ex = box.meta.explore;
+      let { index = 0, page = 1 } = cur || {};
+      while (index < ex.length) {
+        const { parts, maxPage } = await box.call('explore', [index, page], { timeout: TIMEOUT, signal });
+        const seen = new Set(), comics = parts.flatMap(p => p.comics).filter(c => !seen.has(c.id) && seen.add(c.id));
+        const single = ex[index].type === 'singlePageWithMultiPart' || (maxPage && page >= maxPage);
+        const nextSection = index + 1 < ex.length ? { index: index + 1, page: 1 } : null;
+        if (comics.length) return { comics, cur: single ? nextSection : { index, page: page + 1 }, nextSection, maxPage };
+        index++; page = 1;
+      }
+      return { comics: [], cur: null };
+    })));
+  }
+  const words = WORLD_WORDS[key];
+  const cat = (await slot(scope, signal => measureSource(source, () => categoriesOf(scope, source.id, signal)))).find(c => words.test(c.label));
+  if (!cat) return { comics: [], cur: null };
+  const page = cur?.page || 1;
+  const { comics, maxPage } = await slot(scope, signal => measureSource(source, () => withSource(source.id, box => { signal.throwIfAborted(); return box.call('category', [cat.category, cat.param, page], { timeout: TIMEOUT, signal }); })));
+  return { comics, cur: comics.length && (!maxPage || page < maxPage) ? { page: page + 1 } : null, maxPage };
 }
 
 // ---------- 名作 ----------
-// 先搜简体中文的源，这次运行里出过错、超时的源往后挪；一部最多试 4 个源。书名要对得上（famous.js 里写了繁体和别名），
+// 先搜简体中文的源，这次运行里出过错、超时的源往后挪；一部最多试 6 个源。书名要对得上（famous.js 里写了繁体和别名），
 // 不认「海贼王同人」这种沾边的。搜到的在本机记 7 天，没搜到的记 1 天（打开的源变了就重搜），第二次打开直接出来
 // 包子漫画排到后面：书全，但封面图床把我们整个拦了（Cloudflare 403），名作要是从它那儿找的，书墙、光盘上全是没图的书衣
 const PREFER = ['copy_manga', 'manhuaren', 'ManHuaGui', 'goda', 'mycomic', 'Komiic', 'baozi', 'ykmh', 'ccc', 'manga_dex'];
@@ -142,37 +146,53 @@ const WITH_AUTHOR = ['copy_manga', 'Komiic', 'manga_dex'];
 const rank = (s, f) => (shaky.has(s.id) ? 100 : 0) + (coversBlocked(s.id) ? 70 : 0) + (f?.byRe && !WITH_AUTHOR.includes(s.key) ? 50 : 0)
   + (PREFER.includes(s.key) ? PREFER.indexOf(s.key) : PREFER.length);
 
-const finding = new Map();   // 书名 → Promise<{ sourceId, sourceName, comic } | null>
-function findFamous(f, sources) {
+// 随包推荐或本机命中的首选源可能已关。能用的备选先顶上，详情里也只保留开着的源。
+function activePick(hit, sourceIds) {
+  const choices = [hit, ...(hit.alts || [])].filter(c => c.comic && sourceIds.has(c.sourceId));
+  const best = choices.find(c => !coversBlocked(c.sourceId));
+  if (best) return { ...best, alts: choices.filter(c => c !== best) };
+}
+
+function findFamous(f, scope) {
+  const { finding, sources, sourceIds, signal, signature } = scope;
   if (finding.has(f.title)) return finding.get(f.title);
   const job = (async () => {
     // sig：名单里这一条的写法（搜的词、别名、作者核对）。改了名单，本机记着的旧结果就作废（不然认错的那本要用满 7 天）
-    const ids = sources.map(s => s.id), was = cacheOf()[f.title], now = Date.now(), sig = [SIG_V, f.q || '', ...(f.alias || []), String(f.byRe || '')].join('|');
+    const was = cacheOf()[f.title], now = Date.now(), sig = [SIG_V, f.q || '', ...(f.alias || []), String(f.byRe || '')].join('|');
     const same = was?.sig === sig;
-    // 记着的那个源封面取不到了：重新找一个（封面好的源排在前面）
-    if (same && was.sourceId && ids.includes(was.sourceId) && !coversBlocked(was.sourceId) && now - was.at < HIT_DAYS * DAY) return was;
+    if (same && was.sourceId && now - was.at < HIT_DAYS * DAY) {
+      const cached = activePick(was, sourceIds);
+      if (cached) return cached;
+    }
     // 随包附带的那份（scripts/comic-famous-seed.mjs 生成）：新装的人第一次打开不用等现找
     const seeded = SEED.hits[f.title];
-    if (seeded && seeded.sig === sig && ids.includes(seeded.sourceId) && !coversBlocked(seeded.sourceId) && now - SEED.at < SEED_DAYS * DAY) return seeded;
-    if (same && was.miss && was.sources === ids.join() && now - was.at < MISS_DAYS * DAY) return null;
+    if (seeded?.sig === sig && now - SEED.at < SEED_DAYS * DAY) {
+      const cached = activePick(seeded, sourceIds);
+      if (cached) return cached;
+    }
+    if (same && was.miss && was.sources === signature && now - was.at < MISS_DAYS * DAY) return null;
     const names = namesOf(f);
     let failed = false;
-    // 整个一次（开沙箱 + 搜）最多 25 秒：有的源沙箱一直起不来，没有这个兜底就永远卡在这一部上
-    const once = (source) => famousSlot(() => whenShown().then(() => calm()).then(() => Promise.race([
-      withSource(source.id, async box => {
+    // 开沙箱和搜索共用截止时间。更换启用源后，旧队列不再启动新的请求。
+    const once = (source) => famousSlot(async () => {
+      signal.throwIfAborted();
+      await whenShown();
+      await calm();
+      return requestBudget(bounded => withSource(source.id, async box => {
+        bounded.throwIfAborted();
         if (!box.meta.search) return [];
         const options = box.meta.searchOptions.map(o => o.default);
-        return (await box.call('search', [f.q || f.title, options, 1, null], { timeout: SEARCH_TIMEOUT })).comics;
-      }),
-      pause(SEARCH_TIMEOUT + 6000).then(() => { throw new Error('超时'); }),
-    ])));
+        return (await box.call('search', [f.q || f.title, options, 1, null], { timeout: SEARCH_TIMEOUT, signal: bounded })).comics;
+      }), { timeout: SEARCH_TIMEOUT + 6000, signal });
+    });
     // 出错多半是限流：歇一下在原位再试一次（重新排队就排到几十部后面去了）
     // 排到了再看一眼：排队这会儿这个源已经连着出错了，就别再试（不然排在它后面的几十部一个个慢慢失败）
     const search = (source) => sourceSlot(source.id)(async () => {
+      signal.throwIfAborted();
       if (shaky.has(source.id)) throw new Error('这个源这次连着出错');
       try { return await once(source); }
-      catch (err) { if (shaky.has(source.id)) throw err; await pause(3000); return await once(source); }
-      finally { await pause(250); }
+      catch (err) { if (signal.aborted || shaky.has(source.id)) throw err; await pause(3000); return await once(source); }
+      finally { if (!signal.aborted) await pause(250); }
     });
     const order = [...sources].sort((a, b) => rank(a, f) - rank(b, f));
     // 起点轮流从前几个（封面好、没出错的）源里换：几十部一起找时别全挤在拷贝漫画上（它会限流）。要核作者的不轮，先找带作者的源
@@ -187,6 +207,7 @@ function findFamous(f, sources) {
       tried++;
       try {
         const comics = await search(source);
+        signal.throwIfAborted();
         errors.set(source.id, 0);
         // 名单写了 byRe 的（书名太常见）还要作者对得上，源里没写作者的也不收（包子漫画有同名的国漫「冥王」「乒乓」）
         const comic = comics.find(c => names.has(normTitle(c.title)) && (!f.byRe || f.byRe.test(c.subtitle || '')));
@@ -198,8 +219,9 @@ function findFamous(f, sources) {
         // 有章节也不一定全（GoDa 的东京喰种只有 5 话）：找到两个就比一比，用章节多的，另一个留作可换的源
         found.push({ n, sourceId: source.id, sourceName: source.name, comic: { id: comic.id, title: comic.title, subtitle: comic.subtitle || '', cover: comic.cover || '', tags: (comic.tags || []).slice(0, 4), description: String(comic.description || '').slice(0, 300) } });
         if (found.length >= 2) break;
-      } catch { failed = true; errors.set(source.id, (errors.get(source.id) || 0) + 1); }
+      } catch { if (signal.aborted) return null; failed = true; errors.set(source.id, (errors.get(source.id) || 0) + 1); }
     }
+    if (signal.aborted) return null;
     if (found.length) {
       found.sort((a, b) => b.n - a.n);
       const [best, ...rest] = found;
@@ -208,7 +230,7 @@ function findFamous(f, sources) {
       return hit;
     }
     // 中途有源出错（限流、超时）的不记「没找到」：下次打开再搜
-    if (!failed) remember(f.title, { at: now, sig, miss: true, sources: ids.join() });
+    if (!failed) remember(f.title, { at: now, sig, miss: true, sources: signature });
     return null;
   })();
   finding.set(f.title, job);
@@ -232,179 +254,209 @@ function frontList(key) {
   return [...TOP_RATED, ...FAMOUS].filter(f => (key === 'all' || f.world === key) && !seen.has(f.title) && seen.add(f.title));
 }
 
-/** 漫画页顶上的「高分神作」光盘架：按名单顺序，找到一部显示一部（和书单共用同一份查找，不会搜两遍） */
-export function useTopRated(on) {
-  const [books, setBooks] = useState([]);
-  const epoch = useCoverEpoch();
-  useEffect(() => {
-    if (!on) return;
-    let live = true;
-    (async () => {
-      const sources = (await listComicSources()).filter(e => e.enabled).sort((a,b) => sourcePriority(a)-sourcePriority(b));
-      const picks = TOP_RATED.map(() => null);
-      const show = () => { if (live) setBooks(TOP_RATED.map((f, i) => picks[i] && pickBook(f, picks[i])).filter(Boolean)); };
-      await Promise.all(TOP_RATED.map(async (f, i) => { picks[i] = await findFamous(f, sources).catch(() => null); if (picks[i]) show(); }));
-    })().catch(() => {});
-    return () => { live = false; };
-  }, [on, epoch]);
-  return books;
-}
+const blank = { books: [], recommended: new Map(), done: false, failed: 0 };
+const topTitles = new Set(TOP_RATED.map(f => f.title));
 
-/** 名作在前（按 famous.js 的顺序），后面接探索页的；探索页里同名的并进名作那一条（多一个可换的源），不再单列 */
-function compose(famous, picks, got) {
-  const front = [], byName = new Map();
+// 书墙、光盘和题材拼贴共享同一批推荐。第一轮在前，后续按翻页顺序追加。
+// 新页遇到同名书时把可切换源并入原来的卡片，不改变之前发布的快照。
+function compose(famous, picks, first, tail, carry) {
+  const books = [], byName = new Map(), recommended = new Map();
   famous.forEach((f, i) => {
-    const p = picks[i];
-    if (!p) return;
-    const b = pickBook(f, p);
-    front.push(b);
-    for (const n of namesOf(f).add(normTitle(b.title))) byName.set(n, b);
+    if (!picks[i]) return;
+    const book = pickBook(f, picks[i]);
+    books.push(book);
+    recommended.set(f.title, book);
+    for (const n of namesOf(f)) byName.set(n, books.length - 1);
   });
-  const rest = blend(got).filter(b => {
-    const same = byName.get(normTitle(b.title));
-    if (!same) return true;
-    for (const c of b.comics) if (!same.comics.some(x => x.sourceId === c.sourceId)) { same.comics.push(c); same.poolSources.push(c.sourceName); }
-    return false;
-  });
-  return [...front, ...rest];
+  for (const b of [...blend(first), ...tail]) {
+    const key = normTitle(b.title) || b.id;
+    const index = byName.get(key);
+    if (index != null) {
+      let same = books[index];
+      for (const c of b.comics) {
+        if (same.comics.some(x => x.sourceId === c.sourceId)) continue;
+        // 翻页缓存中的卡片可能已挂在书墙上，只有新增备选时才复制。
+        if (index >= recommended.size) {
+          same = { ...same, comics: [...same.comics], poolSources: [...same.poolSources] };
+          books[index] = same;
+        }
+        same.comics.push(c);
+        same.poolSources.push(c.sourceName);
+      }
+      continue;
+    }
+    byName.set(key, books.length);
+    books.push(b);
+  }
+  for (const b of carry) {
+    const key = normTitle(b.title) || b.id;
+    if (byName.has(key)) continue;
+    byName.set(key, books.length);
+    books.push(b);
+  }
+  return { books, recommended };
 }
 
-const lists = new Map();   // 'all' | 世界 id → { books, done, subs }
-function load(key) {
-  let entry = lists.get(key);
-  if (entry) return entry;
-  entry = { books: [], done: false, more: () => {}, loadingMore: false, exhausted: false, subs: new Set() };
-  lists.set(key, entry);
-  const emit = () => entry.subs.forEach(fn => fn());
-  (async () => {
-    const sources = (await listComicSources()).filter(e => e.enabled).sort((a,b) => sourcePriority(a)-sourcePriority(b));
-    const signature = sources.map(s => `${s.id}:${s.version}`).sort().join('|');
-    const cacheKey = `comic:catalog:v2:${key}`;
-    const saved = await idbGet('kv', cacheKey).catch(() => null);
-    let carry = saved?.signature === signature && Date.now() - saved.at < 864e5 && Array.isArray(saved.books) ? saved.books : [];
-    if (carry.length) { entry.books = carry; emit(); }
-    const got = sources.map(source => ({ source, comics: [], cur: undefined, ids: new Set() }));
-    let saveTimer;
-    const persist = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => {
-      if (entry.books.length) idbSet('kv', cacheKey, { signature, at: Date.now(), books: entry.books.slice(0, 160) }).catch(() => {});
-    }, 700); };
-    const famous = frontList(key), picks = famous.map(() => null);
-    // 第一页（名作在前 + 各源第一页交错）之后，翻页取来的每一轮单独交错、接在最后（tail）：前面已经看过的一本都不挪
-    let tail = [];
-    const show = () => {
-      const head = compose(famous, picks, got), names = new Set(head.map(b => normTitle(b.title)));
-      entry.books = [...head, ...tail.filter(b => !names.has(normTitle(b.title))), ...carry.filter(b => !names.has(normTitle(b.title)) && !tail.some(t => normTitle(t.title) === normTitle(b.title)))];
-      emit(); persist();
+// 同一组启用源共享分类、名作和各题材的翻页位置。切换源时同步换掉整组缓存，
+// 旧任务即使更迟返回也不能发布结果、写磁盘或拿到新任务的分类 Promise。
+let current, revision = 0, epoch = 0;
+const subs = new Set();
+const subscribe = fn => { subs.add(fn); return () => subs.delete(fn); };
+const snapshot = () => revision;
+const emit = () => { revision++; subs.forEach(fn => fn()); };
+const signatureOf = sources => sources.map(s => `${s.id}:${s.version}:${s.updatedAt || 0}`).sort().join('|');
+
+function reset() {
+  current?.controller.abort();
+  current = null;
+  errors.clear();
+}
+
+export function forgetComicLists() {
+  reset();
+  epoch++;
+  emit();
+}
+if (typeof window !== 'undefined') window.addEventListener('librarium:comic-covers', forgetComicLists);
+
+export function getComicList(enabled, key) {
+  const signature = signatureOf(enabled);
+  if (current?.signature !== signature) {
+    reset();
+    const controller = new AbortController();
+    current = {
+      signature, controller, signal: controller.signal, lists: new Map(), categories: new Map(), finding: new Map(),
+      sources: [...enabled].sort((a, b) => sourcePriority(a) - sourcePriority(b)),
+      sourceIds: new Set(enabled.map(s => s.id)),
     };
-    // 取一页：已经有的（同一个源翻页常有重的）不再要
-    const take = async (g) => {
-      const { comics, cur } = await fromSource(g.source, key, g.cur);
-      g.cur = cur;
-      const fresh = comics.filter(c => !g.ids.has(c.id) && g.ids.add(c.id));
-      return fresh.length ? localizeComics(fresh, g.source.key) : [];
-    };
-    // 书墙翻到底了（ComicExplore 的 onEnd）：每个还能翻的源各再取一页
-    entry.more = async () => {
-      if (entry.loadingMore || entry.exhausted) return;
-      const open = got.filter(g => g.cur);
-      if (!open.length) { entry.exhausted = entry.done; emit(); return; }
-      entry.loadingMore = true; emit();
-      // Append each completed source immediately; do not wait for the slowest.
-      const round = [];
-      const base = tail;
+  }
+  if (!enabled.length) return blank;
+  return current.lists.get(key) || load(current, key);
+}
+
+function load(scope, key) {
+  const { sources, signature, signal } = scope;
+  const entry = { ...blank, loadingMore: false, exhausted: false, canLoadMore: false, paused: false };
+  scope.lists.set(key, entry);
+  const cacheKey = `comic:catalog:v2:${key}`;
+  const got = sources.map(source => ({ source, comics: [], cur: undefined, ids: new Set(), failed: false }));
+  const famous = frontList(key), picks = famous.map(() => null);
+  entry.pending = famous.length;
+  let saveTimer, carry = [], tail = [];
+  signal.addEventListener('abort', () => clearTimeout(saveTimer), { once: true });
+
+  const show = () => {
+    if (signal.aborted) return;
+    Object.assign(entry, compose(famous, picks, got, tail, carry));
+    entry.failed = got.filter(g => g.failed).length;
+    entry.canLoadMore = got.some(g => !g.failed && g.cur);
+    entry.exhausted = entry.done && !entry.canLoadMore && !entry.failed;
+    entry.cached = carry.length > 0;
+    emit();
+    // 不能把仅从磁盘恢复的书单反复续期。
+    if (carry.length || !entry.books.length) return;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      if (!signal.aborted) idbSet('kv', cacheKey, { signature, at: Date.now(), books: entry.books.slice(0, 160) }).catch(() => {});
+    }, 700);
+  };
+  // 同一轮本地命中的几十条推荐一次发布，避免每条都重排书墙、重建光盘的动画。
+  let queued = false;
+  const scheduleShow = () => {
+    if (queued || signal.aborted) return;
+    queued = true;
+    queueMicrotask(() => { queued = false; show(); });
+  };
+
+  // 每个源只在成功后推进自己的游标。失败时保留已展示的书和可重试的页码。
+  const take = async (g, round) => {
+    try {
+      const { comics, cur, nextSection, maxPage } = await fromSource(scope, g.source, key, g.cur);
+      if (signal.aborted) return;
+      const ids = new Set();
+      const fresh = comics.filter(c => !g.ids.has(c.id) && !ids.has(c.id) && ids.add(c.id));
+      const page = fresh.length ? await localizeComics(fresh, g.source.key) : [];
+      if (signal.aborted) return;
+      // 有的源忽略页码，永远返回第一页。重复时保留下一栏入口，避免哨兵无限请求。
+      g.cur = !maxPage && !fresh.length && cur?.page > 2 ? nextSection || null : cur;
+      for (const id of ids) g.ids.add(id);
+      if (g.started) round.push({ source: g.source, comics: page });
+      else g.comics = page;
+      g.started = true;
+      g.failed = false;
+    } catch {
+      if (!signal.aborted) g.failed = true;
+    }
+  };
+
+  const fetchRound = async retry => {
+    if (signal.aborted || entry.loadingMore) return;
+    const open = got.filter(g => retry ? g.failed : g.cur && !g.failed);
+    if (!open.length) return;
+    const before = entry.books.length, base = tail, round = [];
+    entry.loadingMore = true;
+    emit();
+    try {
       await Promise.all(open.map(async g => {
-        round.push({ source: g.source, comics: await take(g) });
-        const seen = new Set(compose(famous, picks, got).map(b => normTitle(b.title)));
-        tail = [...base, ...blend(round).filter(b => !seen.has(normTitle(b.title)))];
+        await take(g, round);
+        if (signal.aborted) return;
+        tail = [...base, ...blend(round)];
         show();
       }));
+    } finally {
       entry.loadingMore = false;
-      if (entry.done && !got.some(g => g.cur)) entry.exhausted = true;
-      emit();
-    };
-    // 谁先回来先显示：每找到一部名作、每回来一个源就重新排一遍
-    // Famous-title discovery can take minutes. It must not hold pagination
-    // or the ordinary source list's completion flag hostage.
-    Promise.all(famous.map(async (f, i) => { picks[i] = await findFamous(f, sources).catch(() => null); if (picks[i]) show(); })).catch(() => {});
-    await Promise.all(got.map(async (g) => { g.comics = await take(g); show(); }));
-    // Keep the last usable list when all sources are temporarily unavailable.
+      // 一整轮只有重复书或失败，等用户按「继续加载」，不让可见哨兵不停翻页。
+      entry.paused = entry.books.length <= before && entry.canLoadMore;
+      if (entry.done && got.some(g => g.comics.length)) carry = [];
+      show();
+    }
+  };
+  entry.more = () => fetchRound(false);
+  entry.retry = () => fetchRound(true);
+
+  (async () => {
+    const saved = await idbGet('kv', cacheKey).catch(() => null);
+    if (signal.aborted) return;
+    if (saved?.signature === signature && Date.now() - saved.at < DAY && Array.isArray(saved.books)) {
+      carry = saved.books;
+      if (carry.length) show();
+    }
+    // 名作查找可能比普通书单慢得多。分页只等需要的源，谁先回来就先显示。
+    famous.forEach(async (f, i) => {
+      picks[i] = await findFamous(f, scope).catch(() => null);
+      entry.pending--;
+      if (picks[i] || !entry.pending) scheduleShow();
+    });
+    await Promise.all(got.map(async g => { await take(g); scheduleShow(); }));
     if (got.some(g => g.comics.length)) carry = [];
     entry.done = true;
     show();
-
-  })().catch(() => { entry.done = true; emit(); });
+  })();
   return entry;
 }
 
-/** @returns {{ books: object[], done: boolean, more: () => void, loadingMore: boolean, exhausted: boolean }} key：'all' 或世界 id */
-export function useComicList(key) {
-  const [, bump] = useState(0);
-  const entry = key ? load(key) : null;
+export function useComicCatalog(enabled, key, worlds) {
+  useSyncExternalStore(subscribe, snapshot);
+  const signature = signatureOf(enabled);
+  const generation = epoch;
   useEffect(() => {
-    if (!entry) return;
-    const fn = () => bump(n => n + 1);
-    entry.subs.add(fn);
-    return () => entry.subs.delete(fn);
-  }, [entry]);
-  return entry || { books: [], done: true, more: () => {}, loadingMore: false, exhausted: true };
-}
+    getComicList(enabled, 'all');
+    if (key !== 'all') getComicList(enabled, key);
+  }, [signature, key, generation]);
 
-/** 世界的拼贴封面：后台把五个世界的书单都拉一遍（同时 4 个请求），拉到哪个显示哪个 */
-// 以前一打开漫画标签就给五个世界各自去所有源拉分类和书单（上百次沙箱调用、解析网页），只为了这块平时裁着的拼贴，
-// 打开标签那几秒明显掉帧。现在拼贴用这个世界的高分神作和名作（多半是随包附带的查找结果，不联网），
-// 进过的世界书单拉过了，名作不够 14 张时拿书单补
-export function useComicCollage(worlds, on) {
-  const [picks, setPicks] = useState({});
-  const [, bump] = useState(0);
-  const epoch = useCoverEpoch();
-  useEffect(() => {
-    if (!on) return;
-    let live = true;
-    (async () => {
-      const sources = (await listComicSources()).filter(e => e.enabled).sort((a,b) => sourcePriority(a)-sourcePriority(b));
-      // Publish each hit as it arrives, including other worlds when one has
-      // a slow or missing title. No all-world barrier for the hero artwork.
-      const out = {};
-      await Promise.all(worlds.map(async w => {
-        const front = frontList(w.id), hits = front.map(() => null);
-        await Promise.all(front.map(async (f, i) => {
-          const hit = await findFamous(f, sources).catch(() => null);
-          if (!live || !hit) return;
-          hits[i] = pickBook(f, hit);
-          out[w.id] = hits.filter(Boolean);
-          setPicks({ ...out });
-        }));
-      }));
-    })().catch(() => {});
-    // 书单拉好了（用户进了某个世界）也刷新一下拼贴
-    const fn = () => bump(n => n + 1);
-    const entries = worlds.map(w => lists.get(w.id)).filter(Boolean);
-    entries.forEach(e => e.subs.add(fn));
-    return () => { live = false; entries.forEach(e => e.subs.delete(fn)); };
-  }, [on, epoch]);
-  return Object.fromEntries(worlds.map(w => {
-    const seen = new Set(), all = [...(picks[w.id] || []), ...(lists.get(w.id)?.books || [])];
-    return [w.id, all.filter(b => !seen.has(b.id) && seen.add(b.id)).slice(0, 14)];
+  const lists = current?.signature === signature ? current.lists : null;
+  const all = lists?.get('all') || blank;
+  const list = lists?.get(key) || blank;
+  const top = [...all.recommended].filter(([title]) => topTitles.has(title)).map(([, b]) => b);
+  const collage = Object.fromEntries(worlds.map(w => {
+    const picked = frontList(w.id).map(f => all.recommended.get(f.title)).filter(Boolean);
+    const seen = new Set();
+    for (const book of picked) seen.add(book.id);
+    for (const book of lists?.get(w.id)?.books || []) {
+      if (picked.length >= 14) break;
+      if (!seen.has(book.id)) { seen.add(book.id); picked.push(book); }
+    }
+    return [w.id, picked.slice(0, 14)];
   }));
-}
-
-/** 漫画源有开关变化（插件页）：书单作废，下次重拉 */
-export function forgetComicLists() { lists.clear(); categories.clear(); finding.clear(); }
-
-// 某个源的封面刚被认定取不到（comic/library.js 的 noteCover）：从它那儿找的名作重新找（缓存里那几条会被跳过），
-// 书单按「封面好的源在前」重排一次。一般在打开漫画页的头几秒（连着 3 张封面失败）发生，每个源每次运行最多一次
-let coverEpoch = 0;
-const epochSubs = new Set();
-function useCoverEpoch() {
-  const [, bump] = useState(0);
-  useEffect(() => { const fn = () => bump(n => n + 1); epochSubs.add(fn); return () => epochSubs.delete(fn); }, []);
-  return coverEpoch;
-}
-if (typeof window !== 'undefined') {
-  window.addEventListener('librarium:comic-covers', () => {
-    const subs = [...lists.values()].flatMap(e => [...e.subs]);
-    finding.clear(); lists.clear(); coverEpoch++;
-    subs.forEach(fn => fn());
-    epochSubs.forEach(fn => fn());
-  });
+  return { list, all, top, collage };
 }

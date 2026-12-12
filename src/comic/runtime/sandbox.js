@@ -217,7 +217,16 @@ function html(m) {
 // ---------- 网络：交给主页面 ----------
 const headerIn = (headers, name) => Object.keys(headers).find(k => k.toLowerCase() === name);
 function requestOf({ http_method: method = 'GET', url, headers, data: body, bytes }) {
-  const h = { ...(headers || {}) };
+  // 有些脚本把 Network.get 的第二个参数写成 {headers: {...}}。
+  // 取出实际请求头，避免原生桥收到名为 headers 的对象，丢失 UA / Referer。
+  const nested = headers?.headers;
+  const h = { ...headers };
+  if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
+    delete h.headers;
+    for (const [name, value] of Object.entries(nested)) {
+      if (!headerIn(h, name.toLowerCase()) && typeof value === 'string') h[name] = value;
+    }
+  }
   // 同 Venera：源没写 UA 就用浏览器 UA。名字首字母大写——有的站（Cloudflare）把小写的 user-agent 当机器人
   if (!headerIn(h, 'user-agent')) h['User-Agent'] = WEB_UA;
   const jar = cookiesFor(url);
@@ -389,6 +398,26 @@ function imageRequestOf(url, cfg) {
   return { ...req, onResponse: hook, modifyImage: typeof cfg.modifyImage === 'string' ? cfg.modifyImage : null };
 }
 
+// zerobyw 把顺序号返回给目录，真实 zjid 只保存在源实例的 currentEpMap。
+// loadEp 会先 await 再查表；各书独立实例可避免同时加载详情时串号。
+// 沙箱重建后可能直接收到磁盘目录里的顺序号，此时同一本共用一次详情请求。
+const zeroBooks = new Map();
+function zeroBook(id, refresh = false) {
+  const key = text(id);
+  if (!refresh && zeroBooks.has(key)) return zeroBooks.get(key);
+  const source = new venera.source.constructor();
+  const ready = (async () => {
+    await source.init?.();
+    const details = detailsOf(await source.comic.loadInfo(id));
+    return { source, details };
+  })();
+  zeroBooks.set(key, ready);
+  if (zeroBooks.size > 8) zeroBooks.delete(zeroBooks.keys().next().value);
+  const forget = () => { if (zeroBooks.get(key) === ready) zeroBooks.delete(key); };
+  ready.then(({ details }) => { if (!details.chapters.length) forget(); }, forget);
+  return ready;
+}
+
 const calls = {
   async search(keyword, options, page, next) {
     const s = venera.source.search;
@@ -423,9 +452,22 @@ const calls = {
     const result = await s.load(category, param ?? null, options, page);
     return { comics: comicsOf(result?.comics), maxPage: Number(result?.maxPage) || 0 };
   },
-  async info(id) { return detailsOf(await venera.source.comic.loadInfo(id)); },
+  async info(id) {
+    const source = venera.source;
+    if (source.key === 'zerobyw' && source.currentEpMap) return (await zeroBook(id, true)).details;
+    return detailsOf(await source.comic.loadInfo(id));
+  },
   async ep(comicId, epId) {
-    const result = await venera.source.comic.loadEp(comicId, epId ?? null);
+    let source = venera.source;
+    if (source.key === 'zerobyw' && source.currentEpMap) {
+      const book = zeroBook(comicId);
+      source = (await book).source;
+      if (!Object.prototype.hasOwnProperty.call(source.currentEpMap, epId)) {
+        if (zeroBooks.get(text(comicId)) === book) zeroBooks.delete(text(comicId));
+        throw new Error('这一话不在当前目录中，请重试以刷新目录');
+      }
+    }
+    const result = await source.comic.loadEp(comicId, epId ?? null);
     return { images: (result?.images || []).map(text).filter(Boolean) };
   },
   async image(url, comicId, epId) { return imageRequestOf(url, await venera.source.comic?.onImageLoad?.(url, comicId, epId ?? null)); },
@@ -440,7 +482,11 @@ const calls = {
     persist('settings');
     return settingsOf();
   },
-  async callback(key) { await venera.source.settings?.[key]?.callback?.(); return settingsOf(); },
+  async callback(key) {
+    await venera.source.settings?.[key]?.callback?.();
+    zeroBooks.clear(); // 手动刷新域名后，每本书也要使用新域名。
+    return settingsOf();
+  },
 };
 
 function messageOf(error) {

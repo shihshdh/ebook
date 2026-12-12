@@ -14,7 +14,8 @@ import { idbDel, idbGet, idbSet } from '../lib/idb.js';
 import { getText, repoFileUrls } from '../lib/net.js';
 import { isIOS, isNative, mobileUI } from '../lib/native.js';
 import { comicSkipReason, isSelfHosted } from './policy.js';
-import { DEFAULTS_VERSION, migrateComicDefaults } from './defaults-migration.js';
+import { DEFAULTS_VERSION, migrateComicDefaults, missingComicDefaults } from './defaults-migration.js';
+import { loadChapterImages } from './request-budget.js';
 
 export const REPOS = [
   { id: 'venera', name: 'Venera 官方源', owner: 'venera-app', repo: 'venera-configs', branch: 'main' },
@@ -71,6 +72,18 @@ export async function listComicSources() {
   return loading;
 }
 async function save(list) { await idbSet('kv', KEY, list); cache = list; emit(); }
+export async function missingComicSources(list) {
+  const { default: bundle } = await import('./default-sources.js');
+  return missingComicDefaults(list, bundle).length;
+}
+export async function restoreComicSources() {
+  if (!comicSupported) throw new Error(comicUnsupportedWhy);
+  const { default: bundle } = await import('./default-sources.js');
+  const current = await listComicSources();
+  const next = await migrateComicDefaults(current, DEFAULTS_VERSION, bundle, { get: idbGet, set: idbSet, restore: true });
+  if (next !== current) { cache = next; emit(); }
+  return next.length - current.length;
+}
 async function patch(id, change) {
   await save((await listComicSources()).map(e => (e.id === id ? { ...e, ...change } : e)));
 }
@@ -123,7 +136,7 @@ export async function installSource(item) {
   const list = [...await listComicSources()], now = Date.now();
   const entry = { id: item.id, repo: item.repo, key: item.key, name: item.name, version: item.version, fileName: item.fileName, className, code, enabled: true, addedAt: now, updatedAt: now };
   const at = list.findIndex(e => e.id === item.id);
-  if (at >= 0) list[at] = { ...entry, enabled: list[at].enabled, addedAt: list[at].addedAt };
+  if (at >= 0) list[at] = { ...entry, enabled: list[at].enabled, autoOff: list[at].autoOff, addedAt: list[at].addedAt };
   else list.push(entry);
   closeSource(item.id);
   await save(list);
@@ -268,8 +281,8 @@ async function testOne(entry, signal) {
       const chapter = details.chapters[0];
       if (!details.single && !chapter) throw new Error('没有章节');
       stage = '章节打不开';
-      const { images } = await box.call('ep', [comic.id, chapter?.id ?? null], { signal, timeout: 25000 });
-      if (!images.length) throw new Error('章节里没有图片');
+      const images = await loadChapterImages(() =>
+        box.call('ep', [comic.id, chapter?.id ?? null], { signal, timeout: 25000 }), signal);
       stage = '图片取不到';
       const { fetchImage } = await import('./images.js');
       const blob = await fetchImage(box, images[0], { comicId: comic.id, epId: chapter?.id ?? null, signal });

@@ -1,8 +1,8 @@
 /* ================= 本地账户：头像、顶栏菜单、设置页、编辑、解锁 ================= */
 .avatar {
-  display: inline-grid; place-items: center; flex: none; border-radius: 50%; overflow: hidden; color: #f6e3b4;
+  display: inline-grid; place-items: center; flex: none; border-radius: 50%; overflow: hidden; color: #f8fbff; background: var(--av);
   background: radial-gradient(120% 120% at 30% 20%, color-mix(in srgb, var(--av) 70%, #fff 30%), var(--av) 55%, color-mix(in srgb, var(--av) 70%, #000 30%));
-  box-shadow: inset 0 0 0 1px rgba(246, 227, 180, .35), 0 6px 16px -8px rgba(0, 0, 0, .5);
+  box-shadow: inset 0 0 0 1px rgba(209, 230, 255, .35), 0 6px 16px -8px rgba(0, 0, 0, .5);
 }
 .avatar img { width: 100%; height: 100%; object-fit: cover; }
 .avatar .serif { font-weight: 600; line-height: 1; transform: translateY(-.04em); }

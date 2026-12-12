@@ -9,6 +9,16 @@
 //
 // 插件按平台懒加载，浏览器不承担原生桥接的启动开销。
 
+// 早期 WebView 能发出 abort 事件，但没有 throwIfAborted。避免在读取目录和章节前直接抛 TypeError。
+if (typeof AbortSignal !== 'undefined' && !AbortSignal.prototype.throwIfAborted) {
+  Object.defineProperty(AbortSignal.prototype, 'throwIfAborted', {
+    configurable: true, writable: true,
+    value() {
+      if (this.aborted) throw this.reason ?? new DOMException('已取消', 'AbortError');
+    },
+  });
+}
+
 export const platform =
   typeof window !== 'undefined' && window.__TAURI_INTERNALS__ ? 'tauri'
   : typeof window !== 'undefined' && window.Capacitor?.isNativePlatform?.() ? 'capacitor'
@@ -53,7 +63,7 @@ export async function nativeRequest({ url, method = 'GET', headers = {}, body, c
   if (timeout > 0) timer = setTimeout(() => stop(new DOMException('请求超时', 'TimeoutError')), timeout);
   try {
     return await Promise.race([stopped, (async () => {
-      let response, bytes, type, bridgedJson;
+      let response, bytes, type, bridgedText;
       if (platform === 'capacitor') {
         const { CapacitorHttp } = await import('@capacitor/core');
         controller.signal.throwIfAborted();
@@ -61,10 +71,16 @@ export async function nativeRequest({ url, method = 'GET', headers = {}, body, c
           responseType: 'arraybuffer', connectTimeout: timeout, readTimeout: timeout });
         const data = response.data;
         type = Object.entries(response.headers || {}).find(([k]) => k.toLowerCase() === 'content-type')?.[1];
-        if (/\bapplication\/(?:[\w.-]+\+)?json\b/i.test(type || '')) {
-          bridgedJson = JSON.stringify(data);
-          bytes = new TextEncoder().encode(bridgedJson);
+        // arraybuffer 在两个原生桥都以 base64 返回，只有原生已解析的 JSON 例外。
+        // Android 的错误流单独处理：vnd.api+json 也会被解析，其他类型直接返回文本。
+        const androidErrorStream = mobileOS === 'android' && response.error === true;
+        const bridgeType = mobileOS === 'ios' ? String(type || '').toLowerCase() : String(type || '');
+        if (bridgeType.includes('application/json') || (androidErrorStream && bridgeType.includes('application/vnd.api+json'))) {
+          bridgedText = JSON.stringify(data);
+        } else if (androidErrorStream && typeof data === 'string') {
+          bridgedText = data;
         }
+        if (bridgedText !== undefined) bytes = new TextEncoder().encode(bridgedText);
         else if (typeof data === 'string') bytes = base64Bytes(data);
         else if (data instanceof ArrayBuffer) bytes = new Uint8Array(data);
         else if (ArrayBuffer.isView(data)) bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
@@ -86,7 +102,7 @@ export async function nativeRequest({ url, method = 'GET', headers = {}, body, c
       // 书源往往只在搜索地址里写了 charset，目录页、正文页不写；GBK 网站又常常不声明编码或声明错。
       // 按内容判断（合法 UTF-8 就是 UTF-8，否则在声明的编码 / GB18030 / Big5 里挑），和阅读 App 一样
       const { decodeBytes, declaredCharset } = await import('./charset.js');
-      const text = bridgedJson ?? decodeBytes(bytes, [charset, fromHeader, declaredCharset(bytes)]);
+      const text = bridgedText ?? decodeBytes(bytes, [charset, fromHeader, declaredCharset(bytes)]);
       return { status: response.status, url: response.url || url, text };
     })()]);
   } finally {
@@ -239,7 +255,10 @@ export const win = {
 let ebookNative = null;
 const nativePlugin = async () => {
   if (platform !== 'capacitor') return { plugin: null };
-  if (!ebookNative) ebookNative = (await import('@capacitor/core')).registerPlugin('EbookNative');
+  if (!ebookNative) {
+    const core = await import('@capacitor/core');
+    ebookNative ||= core.registerPlugin('EbookNative');
+  }
   // Capacitor 6 proxies expose a callable `then`; returning the proxy from an
   // async function assimilates it and hangs forever. Box it in a plain object.
   return { plugin: ebookNative };

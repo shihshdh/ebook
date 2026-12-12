@@ -7,7 +7,7 @@
 .disc-title {
   margin: 0 0 16px; font-size: clamp(30px, 3.8vw, 52px); line-height: 1.05; font-weight: 600; letter-spacing: .01em;
   text-wrap: balance; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
-  background: linear-gradient(180deg, #fff8ea, #e6d6b6); -webkit-background-clip: text; background-clip: text; color: transparent;
+  background: linear-gradient(180deg, #eef4fb, #bbcce1); -webkit-background-clip: text; background-clip: text; color: transparent;
 }
 .disc-facts { margin: 0; max-width: 340px; font-size: 12px; color: var(--ink2); }
 .disc-facts div { display: flex; justify-content: space-between; gap: 18px; padding: 6px 0; border-top: 1px solid var(--line); }
@@ -30,14 +30,14 @@
   -webkit-mask: radial-gradient(circle closest-side, transparent 0 7%, #000 calc(7% + .6px));
   mask: radial-gradient(circle closest-side, transparent 0 7%, #000 calc(7% + .6px));
 }
-.disc-face { background: #1a1612; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .4), inset 0 0 26px rgba(0, 0, 0, .45); }
+.disc-face { background: #131619; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .4), inset 0 0 26px rgba(0, 0, 0, .45); }
 .disc-face .cover, .disc-face img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
 /* 彩虹反光：随盘一起转 = 光扫过数据面 */
-.disc-sheen { background: conic-gradient(from 20deg, transparent 0 8%, rgba(255, 255, 255, .3) 12%, rgba(160, 220, 255, .2) 15%, transparent 20% 50%, rgba(255, 230, 190, .26) 58%, rgba(255, 255, 255, .3) 61%, transparent 66%); mix-blend-mode: screen; }
+.disc-sheen { background: conic-gradient(from 20deg, transparent 0 8%, rgba(255, 255, 255, .3) 12%, rgba(160, 220, 255, .2) 15%, transparent 20% 50%, rgba(202, 220, 243, .26) 58%, rgba(255, 255, 255, .3) 61%, transparent 66%); mix-blend-mode: screen; }
 .disc-sheen::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .5), inset 0 2px 1px rgba(255, 255, 255, .3); }
 /* 中心：小孔 → 细金环 → 半透明夹持区（黑金版的轮毂） */
 .disc-hub { position: absolute; left: 31%; top: 31%; width: 38%; height: 38%; border-radius: 50%;
-  background: radial-gradient(circle closest-side, transparent 0 36%, #8a6f3c 37%, #f6e3b4 41%, #b8914a 46%, #efdcb0 52%, rgba(40, 32, 22, .78) 53%, rgba(30, 24, 18, .55) 80%, rgba(246, 227, 180, .85) 81.5%, rgba(140, 110, 60, .6) 84%, transparent 86%); }
+  background: radial-gradient(circle closest-side, transparent 0 36%, #455f81 37%, #d3e8ff 41%, #528edb 46%, #b7cce8 52%, rgba(24, 30, 38, .78) 53%, rgba(19, 23, 29, .55) 80%, rgba(209, 230, 255, .85) 81.5%, rgba(69, 96, 131, .6) 84%, transparent 86%); }
 
 .disc-quotes { position: relative; z-index: 300; display: flex; gap: 28px; justify-content: center; margin: -8px auto 18px; max-width: 760px; }
 .disc-quotes blockquote { margin: 0; flex: 1; font-family: var(--serif); font-size: 13.5px; line-height: 1.7; color: var(--ink2); animation: sheet-in .7s var(--ease) backwards .08s; }

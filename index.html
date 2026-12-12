@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#f4efe6" />
+    <meta name="theme-color" content="#f6f8fb" />
     <!-- 封面走的图片代理和 Bangumi：页面一加载就先把连接建好，第一批封面省掉一次 DNS + TLS 握手 -->
     <link rel="preconnect" href="https://wsrv.nl" />
     <link rel="preconnect" href="https://i0.wp.com" />
@@ -13,7 +13,7 @@
     <script>try{var a=(JSON.parse(localStorage.getItem('librarium.accounts')||'null')||{}).current,k='librarium.theme'+(a&&a!=='default'?'@'+a:'');var v=localStorage.getItem(k);if(v==='system')v=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',v==='dark'?'dark':'light')}catch(e){document.documentElement.setAttribute('data-theme','light')}</script>
     <!-- Native / pre-React frame share an intentionally empty brand surface. -->
     <script>try{if(!sessionStorage.getItem('librarium.splash')&&!location.hash.startsWith('#/read'))document.documentElement.setAttribute('data-splash-boot','')}catch(e){document.documentElement.setAttribute('data-splash-boot','')}</script>
-    <style>html[data-splash-boot]::before{content:"";position:fixed;inset:0;z-index:201;background:#B64E38}html[data-splash-boot]{background:#B64E38}html[data-splash-boot]:has(#root > *)::before{display:none}</style>
+    <style>html[data-splash-boot]::before{content:"";position:fixed;inset:0;z-index:201;background:#193358}html[data-splash-boot]{background:#193358}html[data-splash-boot]:has(#root > *)::before{display:none}</style>
     <title>EBOOK</title>
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
   </head>

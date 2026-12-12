@@ -17,6 +17,14 @@ except subprocess.TimeoutExpired:
 PY
 }
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/ebook-ios-tour.XXXXXX")"
+ONLY="${1:-}"
+PUBLIC=ios/App/App/public
+restore_public() {
+  if [[ -d "$WORK/original-public" ]]; then
+    if [[ -d "$PUBLIC" ]]; then mv "$PUBLIC" "$WORK/used-fixture"; fi
+    mv "$WORK/original-public" "$PUBLIC"
+  fi
+}
 DEVICE=''
 drop() {
   if [[ -n "$DEVICE" ]]; then
@@ -25,7 +33,7 @@ drop() {
     DEVICE=''
   fi
 }
-trap 'drop; rm -rf "$WORK"' EXIT
+trap 'drop; restore_public; rm -rf "$WORK"' EXIT
 # 模拟器刚开机时 simctl launch 偶尔卡住不返回（还在数据迁移、SpringBoard 没缓过来）：超时就结束掉、歇 10 秒再试，最多三次
 launch() {
   local attempt
@@ -46,16 +54,30 @@ const r=JSON.parse(s).runtimes.filter(r=>r.isAvailable && r.identifier.includes(
 if(!r) {console.error("No installed simulator matches Xcode SDK " + sdk); process.exit(1);}
 console.error("Using " + r.name); console.log(r.identifier);
 });')"
+# 只在此模拟器 Debug 构建期间交换资源。独立的 covers 诊断继续使用原包。
+if [[ "$ONLY" != covers ]]; then
+  node scripts/ios-tour-fixture.mjs "$WORK/offline-public"
+  mv "$PUBLIC" "$WORK/original-public"
+  mv "$WORK/offline-public" "$PUBLIC"
+fi
 xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Debug \
   -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$WORK/DerivedData" \
   build > "$WORK/build.log" 2>&1 || { tail -80 "$WORK/build.log"; exit 1; }
 APP="$WORK/DerivedData/Build/Products/Debug-iphonesimulator/App.app"
+restore_public
+if [[ "$ONLY" != covers ]]; then
+  grep -q '__readerFixture' "$APP/public/index.html" || { echo '调试包不含离线夹具，禁止启动'; exit 1; }
+fi
 OUT=release/ios-tour
 rm -rf "$OUT"; mkdir -p "$OUT"
 FAILED=0
 tour() {   # 名字 设备类型 外观
   local name="$1" type="$2" appearance="$3"
-  if ! xcrun simctl list devicetypes | grep -q "($type)"; then echo "跳过 $name：没有 $type"; return; fi
+  if ! xcrun simctl list devicetypes | grep -F "($type)" >/dev/null; then
+    echo "没有 $name 对应的 $type"
+    if [[ "$ONLY" != covers ]]; then FAILED=1; fi
+    return
+  fi
   DEVICE="$(xcrun simctl create "EBOOK-$name" "$type" "$RUNTIME")"
   timed 60 xcrun simctl boot "$DEVICE"
   timed 240 xcrun simctl bootstatus "$DEVICE" -b
@@ -76,7 +98,6 @@ tour() {   # 名字 设备类型 外观
   drop
 }
 # 不带参数：四台依次走；带名字（CI 里每台一个任务并行跑）：只走那一台。一台机器上连开几台模拟器，后面的常常整个卡死
-ONLY="${1:-}"
 want() { [[ -z "$ONLY" || "$ONLY" == "$1" ]]; }
 want se && tour se com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation light
 want 16pro && tour 16pro com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro light

@@ -9,7 +9,7 @@
 import { useEffect, useState } from 'react';
 import { idbGet, idbSet } from './idb.js';
 import { getText } from './net.js';
-import { mergeDefaults, defaultKeyOf, DEFAULTS_VERSION } from '../plugins/legado/defaults.js';
+import { mergeDefaults, missingDefaults, defaultKeyOf, DEFAULTS_VERSION } from '../plugins/legado/defaults.js';
 import { bookSkipReason } from '../plugins/legado/source-policy.js';
 // 规则引擎、txt→EPUB（带 JSZip）都按需加载：首屏只需要书源列表和开关
 const engine = () => import('../plugins/legado/index.js');
@@ -62,6 +62,19 @@ export async function listSources() {
   return loading;
 }
 async function save(list) { await idbSet('kv', KEY, list); cache = list; emit(); }
+
+// 只在用户点「补齐」后恢复。以当前列表为准，不能覆盖同站自定义规则、测试或手动开关。
+export async function missingTextSources(list) {
+  const { default: bundle } = await import('../plugins/legado/default-sources.js');
+  return missingDefaults(list, bundle, sourceIdOf).length;
+}
+export async function restoreTextSources() {
+  const { default: bundle } = await import('../plugins/legado/default-sources.js');
+  const current = await listSources();
+  const merged = mergeDefaults(current, bundle, sourceIdOf);
+  if (merged.length > current.length) await save(merged);
+  return merged.length - current.length;
+}
 
 export function useSources() {
   const [list, setList] = useState(cache);

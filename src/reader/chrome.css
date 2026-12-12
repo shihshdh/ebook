@@ -1,0 +1,184 @@
+/* 两个阅读器共用的悬浮控件。跟随纸张的明暗，文字对比度不取决于底下的漫画。 */
+/* 基础玻璃类有 position: relative。两种模块加载顺序下都让工具栏脱离正文。 */
+.reader2 :is(.rd-top, .rd-panel).glass { position: absolute; }
+.reader2[data-theme] {
+  --rc-ink: #f5f7ff;
+  --rc-sub: #c3cad6;
+  --rc-blue: var(--blue-ink-dark);
+  --rc-tint: rgba(17, 23, 35, .75);
+  --rc-panel: rgba(21, 28, 41, .84);
+  --rc-solid: #171d28;
+  --rc-fill: rgba(200, 220, 250, .11);
+  --rc-rim: rgba(235, 245, 255, .36);
+  --rc-stroke: rgba(200, 223, 255, .15);
+  --rc-shade: rgba(4, 14, 33, .38);
+  --rc-filter: blur(22px) saturate(165%);
+  --rc-sheen: linear-gradient(158deg, rgba(248, 252, 255, .10), transparent 32%, rgba(133, 183, 251, .04) 76%, rgba(246, 251, 255, .1));
+  --rc-depth: inset 0 1px 1px var(--rc-rim), inset 0 -1px 1px var(--rc-stroke),
+    inset 0 0 0 .5px var(--rc-stroke), 0 0 0 .5px rgba(4, 20, 40, .10),
+    0 3px 8px -4px var(--rc-shade), 0 14px 38px -14px var(--rc-shade);
+}
+.reader2[data-theme="light"] {
+  --rc-ink: #121d2e;
+  --rc-sub: #485769;
+  --rc-blue: var(--blue-ink-light);
+  --rc-tint: rgba(246, 250, 255, .68);
+  --rc-panel: rgba(249, 251, 255, .83);
+  --rc-solid: #f7f9fd;
+  --rc-fill: rgba(33, 65, 113, .08);
+  --rc-rim: rgba(255, 255, 255, .95);
+  --rc-stroke: rgba(255, 255, 255, .5);
+  --rc-shade: rgba(12, 34, 64, .24);
+}
+.reader2[data-theme] :is(.rd-top, .rd-bottom, .rd-panel, .rd-toast) {
+  --ink: var(--rc-ink); --ink2: var(--rc-ink); --ink3: var(--rc-sub);
+  --gold: var(--rc-blue); --tint: var(--rc-blue); --tint-soft: rgba(46, 134, 250, .14);
+  --label: var(--rc-ink); --label2: var(--rc-sub); --label2-sm: var(--rc-sub);
+  --fill3: var(--rc-fill);
+  color: var(--rc-ink);
+}
+.reader2[data-theme] :is(.rd-deskbar, .rd-dock, .rd-panel, .rd-toast, .rd-bubble, .rd-menu-trigger, .rd-return, .rd-srnav),
+.reader2[data-theme].is-desk .rd-top,
+.ui-mobile .reader2[data-theme] .rd-top > :is(.rd-btn:first-child, .rd-group, .rd-title) {
+  background: var(--rc-sheen), var(--rc-tint);
+  -webkit-backdrop-filter: var(--rc-filter);
+  backdrop-filter: var(--rc-filter);
+  box-shadow: var(--rc-depth);
+  border: 0;
+  border-radius: 999px;
+  color: var(--rc-ink);
+}
+.reader2[data-theme] .rd-deskbar { padding-inline: 8px; }
+.reader2[data-theme] .rd-dock { max-width: 520px; }
+.reader2[data-theme] .rd-top .rd-title strong,
+.reader2[data-theme] .rd-group .rd-btn,
+.reader2[data-theme] .rd-btn { color: var(--rc-ink); }
+.reader2[data-theme] .rd-top .rd-title small { color: var(--rc-sub); opacity: 1; }
+.reader2[data-theme] .rd-btn.on { color: var(--rc-blue); }
+.ui-mobile .reader2[data-theme] .rd-top > .rd-title {
+  min-height: 48px; padding: 4px 14px; justify-content: center;
+}
+.reader2[data-theme] .rd-menu-trigger { width: 44px; height: 44px; opacity: 1; }
+.reader2[data-theme] .rd-ribbon.on svg { fill: var(--rc-blue); stroke: var(--rc-ink); }
+.reader2[data-theme] .rd-panel.glass {
+  background: var(--rc-sheen), var(--rc-panel);
+  border-radius: 28px;
+}
+.reader2[data-theme].is-touch .rd-panel.as-pop.panel-toc { transform-origin: 10% 100%; }
+.reader2[data-theme].is-touch .rd-panel.as-pop.panel-progress { transform-origin: 30% 100%; }
+.reader2[data-theme].is-touch .rd-panel.as-pop:is(.panel-mode, .panel-font) { transform-origin: 70% 100%; }
+.reader2[data-theme].is-touch .rd-panel.as-pop.panel-theme { transform-origin: 90% 100%; }
+.reader2[data-theme] .rd-panel-head { padding-right: 0; }
+.reader2[data-theme] .rd-panel .rd-panel-head .rd-btn.sm {
+  min-width: 44px; width: auto; height: 44px; padding-inline: 12px; border-radius: 999px;
+  background: var(--rc-fill); color: var(--rc-ink);
+}
+.reader2[data-theme] .rd-panel .rd-toc li button { color: var(--rc-ink); min-height: 44px; }
+.reader2[data-theme] .rd-panel .rd-toc li.is-read button { color: var(--rc-sub); opacity: 1; }
+.reader2[data-theme] .rd-panel .rd-toc li.is-current button {
+  color: var(--rc-blue); background: var(--tint-soft); font-weight: 600;
+}
+.reader2[data-theme] .rd-panel .rd-row .rd-btn {
+  min-width: 0; padding-inline: 2px; height: 44px; border-radius: 16px;
+  font-size: clamp(12px, 3.6vw, 14px); background: var(--rc-fill);
+}
+.reader2[data-theme] .rd-panel .rd-now { color: var(--rc-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reader2[data-theme] .rd-panel.as-pop .rd-settings { overflow-y: auto; overscroll-behavior: contain; }
+.reader2[data-theme] .rd-panel.as-pop .rd-settings > * { flex-shrink: 0; }
+.reader2[data-theme] .rd-panel .rd-papers { padding: 4px; }
+.reader2[data-theme] .rd-panel .rd-papers button.on { box-shadow: 0 0 0 2.5px var(--rc-blue); }
+.reader2[data-theme] :is(.rd-btn, .liquid-tabs button):focus-visible { outline: 2px solid var(--rc-blue); outline-offset: -2px; }
+
+/* 按住时透镜包住指尖。左、右边沿各自由 LiquidSpring 推动，避免 CSS 再插值一遍。 */
+.reader2[data-theme] .liquid-tabs[role="tablist"] {
+  border-radius: 999px; background: var(--rc-fill); box-shadow: inset 0 1px 3px rgba(9, 26, 48, .08);
+  touch-action: pan-y; -webkit-touch-callout: none;
+}
+.reader2[data-theme] .liquid-tabs[role="tablist"].dock { padding: 0; background: none; box-shadow: none; }
+.reader2[data-theme] .liquid-tabs[role="tablist"] .liquid-tabs-thumb {
+  inset-block: 4px;
+  border-radius: 999px;
+  background: var(--rc-sheen), rgba(57, 145, 255, .16);
+  box-shadow: inset 0 1px 1px var(--rc-rim), inset 0 0 0 .5px var(--rc-stroke), 0 2px 7px -3px var(--rc-shade);
+  transition: opacity 200ms ease, scale 460ms var(--ease-back), box-shadow 300ms ease;
+}
+.reader2[data-theme] .liquid-tabs[role="tablist"].dock .liquid-tabs-thumb { inset-block: 0; }
+.reader2[data-theme] .liquid-tabs[role="tablist"] button {
+  color: var(--rc-ink); min-width: 0; border-radius: 999px; touch-action: pan-y;
+  transition: color 200ms ease, scale 420ms var(--ease-back);
+}
+.reader2[data-theme] .liquid-tabs.dock button { padding: 0 2px; min-height: 44px; font-size: 11px; gap: 2px; }
+.reader2[data-theme] .rd-settings .liquid-tabs button { padding: 0 4px; min-height: 44px; }
+.reader2[data-theme] .liquid-tabs[role="tablist"] button.on { color: var(--rc-blue); font-weight: 600; }
+.reader2[data-theme] .liquid-tabs[role="tablist"][data-held] .liquid-tabs-thumb {
+  scale: 1 1.08;
+  background: radial-gradient(ellipse 58% 58% at var(--spot, 50%) 0%, var(--rc-rim), transparent),
+    linear-gradient(145deg, rgba(111, 190, 255, .3), rgba(157, 205, 255, .04) 48%, rgba(86, 168, 255, .25));
+  box-shadow: var(--rc-depth), inset 1px 0 2px var(--rc-rim), inset -1px 0 2px var(--rc-rim);
+}
+.reader2[data-theme] .liquid-tabs[role="tablist"][data-held] button.on { color: var(--rc-ink); }
+.reader2[data-theme] .liquid-tabs[role="tablist"][data-held] button[data-preview] { color: var(--rc-blue); scale: 1.1; }
+
+/* 用变换放大滑块。原生 range 的有效行程在按住和松开时保持一致。 */
+.reader2[data-theme] .rd-slider, .reader2[data-theme] .rd-slider input { height: 44px; }
+.reader2[data-theme] .rd-slider .rd-track { left: 12px; right: 12px; background: var(--rc-fill); }
+.reader2[data-theme] .rd-slider .rd-track i { background: var(--rc-blue); }
+.reader2[data-theme] .rd-slider input::-webkit-slider-thumb {
+  width: 30px; height: 24px; margin-top: 3px; border-radius: 999px;
+  background: #fff; box-shadow: var(--rc-depth);
+  transition: transform 260ms var(--ease-back), background 200ms ease, box-shadow 200ms ease;
+}
+.reader2[data-theme] .rd-slider input:active::-webkit-slider-thumb,
+.reader2[data-theme] .rd-slider:has(.rd-bubble) input::-webkit-slider-thumb {
+  width: 30px; height: 24px; margin-top: 3px; transform: scale(1.46, 1.24);
+  background: linear-gradient(150deg, rgba(255,255,255,.8), rgba(198,230,255,.25) 52%, rgba(255,255,255,.62));
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.88), var(--rc-depth);
+}
+.reader2[data-theme] .rd-slider .rd-bubble {
+  background: var(--rc-solid); border-radius: 14px; bottom: 42px;
+}
+.reader2[data-theme] .rd-slider .rd-bubble b { color: var(--rc-blue); }
+.reader2[data-theme] .rd-slider input::-moz-range-thumb { background: #fff; box-shadow: var(--rc-depth); }
+.reader2[data-theme] .rd-panel .rd-slider .rd-bubble {
+  left: 50% !important; width: max-content; max-width: 100%; padding: 5px 11px; gap: 0;
+}
+.reader2[data-theme] .rd-panel .rd-slider .rd-bubble span { max-width: 100%; }
+.reader2[data-theme] .rd-panel .rd-progress-panel:has(.rd-bubble) .rd-now { visibility: hidden; }
+.reader2[data-theme].comic-reader2 .rd-panel .rd-slider .rd-bubble span { display: none; }
+
+@media (pointer: coarse) and (max-height: 500px) and (min-width: 600px) {
+  .ui-mobile .reader2[data-theme] .rd-dock { padding-block: 3px; }
+  .ui-mobile .reader2[data-theme] .liquid-tabs.dock button { flex-direction: row; font-size: 13px; gap: 5px; }
+  .ui-mobile .reader2[data-theme] .rd-panel.as-pop {
+    max-height: calc(var(--visual-height, 100dvh) - var(--safe-t) - var(--dock-b) - var(--tab-h) - 76px);
+    overflow-y: auto; padding-block: 10px;
+  }
+  .ui-mobile .reader2[data-theme] .rd-panel.as-pop .rd-settings {
+    display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; align-items: center;
+  }
+  .ui-mobile .reader2[data-theme] .rd-panel.as-pop .rd-settings label {
+    margin: 0; gap: 5px; align-items: center; font-size: 13px;
+  }
+  .ui-mobile .reader2[data-theme] .rd-panel.as-pop .rd-settings .rd-stepper input { min-width: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reader2[data-theme] .liquid-tabs[role="tablist"] :is(button, .liquid-tabs-thumb) { scale: 1 !important; transition: none; }
+  .reader2[data-theme] .rd-slider input:active::-webkit-slider-thumb,
+  .reader2[data-theme] .rd-slider:has(.rd-bubble) input::-webkit-slider-thumb { transform: none; transition: none; }
+}
+:is(.a11y-solid, .a11y-contrast) /* 基础玻璃类有 position: relative。两种模块加载顺序下都让工具栏脱离正文。 */
+.reader2 :is(.rd-top, .rd-panel).glass { position: absolute; }
+.reader2[data-theme] {
+  --rc-panel: var(--rc-solid); --rc-tint: var(--rc-solid); --rc-filter: none; --rc-sheen: none;
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  /* 基础玻璃类有 position: relative。两种模块加载顺序下都让工具栏脱离正文。 */
+.reader2 :is(.rd-top, .rd-panel).glass { position: absolute; }
+.reader2[data-theme] { --rc-panel: var(--rc-solid); --rc-tint: var(--rc-solid); --rc-filter: none; --rc-sheen: none; }
+}
+
+.liquid-tabs [data-glass-highlight] { position: absolute; pointer-events: none; border-radius: 999px; background: #243d60; }
+[data-theme="light"] .liquid-tabs [data-glass-highlight] { background: #d5e7ff; }
+.liquid-tabs[data-glass-moving] .liquid-tabs-thumb { visibility: hidden; }
+.reader2[data-theme] .liquid-tabs[role="tablist"][data-glass-moving] button[data-preview] { scale: 1; }
+.reader2[data-theme] .liquid-tabs[role="tablist"][data-glass-traveling] button.on { color: var(--rc-ink); }

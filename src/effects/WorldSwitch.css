@@ -1,83 +1,452 @@
+/* 探索页题材选择器：低调蓝白黑灰、原生 iPhone 液态玻璃卡片与跟手分段标签 */
 .ws {
-  position: relative; height: clamp(440px, 64vh, 660px); border-radius: 30px; overflow: hidden; isolation: isolate;
-  /* 拉远时背景由黑转暖灰，底部亮起主题色光晕 */
+  --wg: rgba(82, 142, 219, .22);
+  --ws-ink: #eef4fb;
+  --ws-sub: rgba(226, 235, 247, .68);
+  --ws-accent: var(--accent);
+  --ws-rim: rgba(235, 244, 255, .32);
+  --ws-edge: rgba(194, 218, 255, .16);
+  --ws-shadow: rgba(2, 8, 20, .54);
+  --ws-kicker-bg: rgba(226, 238, 255, .09);
+  --ws-kicker-ink: rgba(234, 242, 252, .82);
+  --ws-card-bg: rgba(14, 19, 28, .64);
+  --ws-card-glaze: linear-gradient(158deg, rgba(244, 250, 255, .11), transparent 36%, rgba(118, 172, 243, .06) 78%, rgba(244, 250, 255, .09));
+  --ws-dock-bg: rgba(8, 10, 12, .56);
+  --ws-dock-glaze: linear-gradient(165deg, rgba(209, 226, 255, .14), transparent 52%, rgba(100, 145, 202, .10));
+  --ws-thumb-bg: rgba(24, 58, 98, .72);
+  --ws-thumb-held: linear-gradient(148deg, rgba(116, 186, 255, .34), rgba(164, 210, 255, .08) 48%, rgba(86, 162, 248, .28));
+  --ws-veil-bg: linear-gradient(155deg, #172233, #0c1119);
+  --ws-filter: blur(20px) saturate(165%);
+
+  position: relative;
+  height: clamp(440px, 64vh, 660px);
+  border-radius: 30px;
+  overflow: hidden;
+  isolation: isolate;
+  contain: layout paint;
   background:
-    radial-gradient(60% 46% at 50% 108%, var(--wg), transparent 70%),
-    linear-gradient(180deg, #1d1915, #2a241d);
+    radial-gradient(60% 46% at 50% 108%, rgba(82, 142, 219, .22), transparent 70%),
+    linear-gradient(180deg, #16191c, #1e2329);
   border: 1px solid var(--line);
+  box-shadow:
+    inset 0 1px 1px var(--ws-rim),
+    inset 0 -1px 1px var(--ws-edge),
+    0 24px 56px -30px var(--ws-shadow);
   transition: background .6s;
 }
-/* 镜头运动只在这块里：排版、重绘都关在里面，不牵动整页 */
-.ws { contain: layout paint; }
-.ws-back { position: absolute; left: clamp(20px, 5vw, 56px); top: clamp(28px, 7vh, 64px); z-index: 1; max-width: 520px; pointer-events: none; will-change: opacity; }
-.ws-back-title { margin: 0 0 14px; font-size: clamp(34px, 5vw, 64px); line-height: 1.12; font-weight: 600; color: #f4ecdc; letter-spacing: .02em; }
-.ws-back-sub { margin: 0; font-size: 14px; }
 
-/* 场景层单独一层：镜头推拉每帧改 clip-path，只动这一层的蒙版，不重画整页（以前每帧把整个文档重新录一遍，10–25ms） */
-.ws-scene { position: absolute; inset: 0; z-index: 2; clip-path: inset(50% 50% 50% 50%); will-change: transform, clip-path; background: #0b0a08; }
+[data-theme="light"] .ws {
+  --wg: rgba(105, 165, 240, .24);
+  --ws-ink: #141820;
+  --ws-sub: rgba(20, 28, 42, .68);
+  --ws-accent: var(--accent);
+  --ws-rim: rgba(255, 255, 255, .95);
+  --ws-edge: rgba(24, 48, 84, .16);
+  --ws-shadow: rgba(20, 42, 74, .22);
+  --ws-kicker-bg: rgba(23, 92, 186, .09);
+  --ws-kicker-ink: #175cba;
+  --ws-card-bg: rgba(248, 251, 255, .74);
+  --ws-card-glaze: linear-gradient(158deg, rgba(255, 255, 255, .64), rgba(255, 255, 255, .10) 48%, rgba(120, 164, 224, .10));
+  --ws-dock-bg: rgba(250, 253, 255, .72);
+  --ws-dock-glaze: linear-gradient(165deg, rgba(255, 255, 255, .58), rgba(255, 255, 255, .04) 52%, rgba(105, 141, 189, .12));
+  --ws-thumb-bg: rgba(232, 243, 255, .86);
+  --ws-thumb-held: linear-gradient(148deg, rgba(255, 255, 255, .92), rgba(206, 229, 255, .42) 52%, rgba(255, 255, 255, .84));
+  --ws-veil-bg: linear-gradient(155deg, #dce8f6, #c9d9ed);
+
+  background:
+    radial-gradient(60% 46% at 50% 108%, rgba(105, 165, 240, .24), transparent 70%),
+    linear-gradient(180deg, #f0f4fa, #d9e2ee);
+}
+
+/* 未选中题材时的总览层：左侧简短标题 + 数量，右侧现有封面层次 */
+.ws-overview {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: clamp(18px, 4vw, 48px);
+  padding: clamp(24px, 5vh, 52px) clamp(20px, 5vw, 56px) 104px;
+  pointer-events: none;
+  will-change: opacity;
+}
+
+.ws > .ws-overview > .ws-back {
+  position: relative;
+  left: auto;
+  top: auto;
+  z-index: 1;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 440px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.ws-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--ws-kicker-bg);
+  box-shadow: inset 0 0 0 .5px var(--ws-edge), inset 0 1px 0 var(--ws-rim);
+  color: var(--ws-kicker-ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: .02em;
+}
+
+.ws-back-title {
+  margin: 0;
+  font-size: clamp(32px, 4.6vw, 56px);
+  line-height: 1.1;
+  font-weight: 700;
+  color: #dfe7f1;
+  letter-spacing: .01em;
+}
+[data-theme="light"] .ws-back-title { color: #141820; }
+
+.ws-back-sub {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ws-sub);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 现有封面叠放层次：克制阴影与蓝灰玻璃细边 */
+.ws-preview {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  padding-right: 4px;
+}
+
+.ws-preview-card {
+  position: relative;
+  width: clamp(78px, 9.6vw, 126px);
+  aspect-ratio: 5 / 7;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--tile, #15191f);
+  box-shadow:
+    0 0 0 1px var(--ws-edge),
+    inset 0 1px 0 var(--ws-rim),
+    0 18px 36px -18px var(--ws-shadow);
+}
+.ws-preview-card + .ws-preview-card { margin-left: clamp(-24px, -2vw, -14px); }
+.ws-preview-card .cover,
+.ws-preview-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ws-p0 { transform: translateY(10px) rotate(-5deg); z-index: 1; }
+.ws-p1 { transform: translateY(-2px) rotate(-2deg); z-index: 2; }
+.ws-p2 { transform: translateY(-10px) rotate(0deg); z-index: 3; }
+.ws-p3 { transform: translateY(-2px) rotate(2.5deg); z-index: 2; }
+.ws-p4 { transform: translateY(10px) rotate(5deg); z-index: 1; }
+
+/* 场景层：镜头推拉每帧仅更新 clip-path */
+.ws-scene {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  clip-path: inset(50% 50% 50% 50%);
+  will-change: transform, clip-path;
+  background: #08090b;
+}
+[data-theme="light"] .ws-scene { background: #dbe2ec; }
+
 .ws-collage {
-  position: absolute; inset: -12% -6%; display: grid; grid-template-columns: repeat(7, 1fr); gap: 14px; transform: rotate(-8deg) scale(1.08);
-  /* 省电：40 秒挪 6%，每秒更新 10 次足够 */
+  position: absolute;
+  inset: -12% -6%;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 14px;
+  transform: rotate(-8deg) scale(1.08);
   animation: ws-drift 40s steps(400) infinite alternate;
 }
-.ws-c { display: block; aspect-ratio: 5 / 7; border-radius: 10px; overflow: hidden; box-shadow: 0 20px 40px -20px #000; }
+.ws-c {
+  display: block;
+  aspect-ratio: 5 / 7;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 20px 40px -20px #000;
+}
 .ws-c img { width: 100%; height: 100%; object-fit: cover; }
 .ws-c:nth-child(even) { transform: translateY(38%); }
 @keyframes ws-drift { to { transform: rotate(-8deg) scale(1.08) translate3d(-6%, -4%, 0); } }
-.ws-shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(8, 7, 6, .92) 0%, rgba(8, 7, 6, .55) 45%, rgba(8, 7, 6, .1) 80%), linear-gradient(0deg, rgba(8, 7, 6, .7), transparent 40%); }
-/* 推进初段：场景先是一整块主题色，再淡出露出拼贴 */
-.ws-veil { position: absolute; inset: 0; background: var(--w); will-change: opacity; }
-.ws-headline { position: absolute; left: clamp(20px, 5vw, 56px); bottom: clamp(110px, 18vh, 150px); max-width: 560px; opacity: 0; will-change: opacity; }
-.ws-headline .eyebrow { margin: 0 0 10px; }
-.ws-headline h2 { margin: 0; font-size: clamp(48px, 7.5vw, 104px); line-height: .95; font-weight: 900; letter-spacing: .02em; color: #fff8ea; }
-.ws-headline h2 em { font-style: italic; font-weight: 400; font-size: .5em; margin-left: .2em; color: var(--w); filter: brightness(1.35); }
-.ws-tagline { margin: 16px 0 0; font-size: 15px; color: var(--ink2); }
 
-/* 前景大字：位置和大小永远不变，是镜头运动里的视觉锚点 */
-.ws-glyph {
-  position: absolute; right: clamp(12px, 6vw, 90px); top: 50%; z-index: 4; transform: translateY(-58%);
-  font-size: clamp(200px, 30vw, 420px); line-height: 1; font-weight: 900; pointer-events: none;
-  filter: drop-shadow(0 30px 60px rgba(0, 0, 0, .55));
+.ws-shade {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgba(9, 11, 15, .92) 0%, rgba(9, 11, 15, .55) 45%, rgba(9, 11, 15, .1) 80%),
+    linear-gradient(0deg, rgba(9, 11, 15, .7), transparent 40%);
+}
+[data-theme="light"] .ws-shade {
+  background: linear-gradient(90deg, rgba(234, 238, 244, .94), rgba(234, 238, 244, .58) 45%, rgba(234, 238, 244, .06) 80%),
+    linear-gradient(0deg, rgba(234, 238, 244, .82), transparent 40%);
+}
+.ws-veil {
+  position: absolute;
+  inset: 0;
+  background: var(--ws-veil-bg);
+  will-change: opacity;
 }
 
-/* 图标排 */
-.ws-dock {
-  position: absolute; left: 50%; bottom: 24px; z-index: 5; transform: translateX(-50%);
-  display: flex; align-items: center; gap: 10px; padding: 8px; max-width: calc(100% - 24px);
-  border-radius: 999px; background: rgba(12, 10, 8, .5); border: 1px solid var(--line);
-  -webkit-backdrop-filter: blur(16px) saturate(150%); backdrop-filter: blur(16px) saturate(150%);
+/* 选中题材标题：克制的液态玻璃小卡，保证在任意封面拼贴上清晰可读 */
+.ws-headline {
+  position: absolute;
+  left: clamp(20px, 5vw, 56px);
+  bottom: clamp(104px, 16vh, 140px);
+  max-width: calc(100% - 40px);
+  padding: 14px 22px 16px;
+  border-radius: 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  opacity: 0;
+  will-change: opacity;
+  pointer-events: none;
+  background: var(--ws-card-glaze), var(--ws-card-bg);
+  -webkit-backdrop-filter: var(--ws-filter);
+  backdrop-filter: var(--ws-filter);
+  box-shadow:
+    0 0 0 .5px var(--ws-edge),
+    inset 0 1px 1px var(--ws-rim),
+    inset 0 -1px 1px var(--ws-edge),
+    0 14px 34px -16px var(--ws-shadow);
 }
-.ws-all { flex: none; white-space: nowrap; height: 44px; padding: 0 16px; border: 0; border-radius: 999px; background: none; color: var(--ink2); font-size: 13px; }
-.ws-all.on { color: #1a140a; background: var(--gold); }
-.ws-cap {
-  display: flex; align-items: center; gap: 0; height: 44px; padding: 0 4px; border: 0; border-radius: 999px;
-  background: color-mix(in srgb, var(--c) 22%, rgba(255, 255, 255, .04)); color: var(--ink);
-  transition: background .4s, padding .5s var(--ease-back);
+
+.ws-headline h2 {
+  margin: 0;
+  font-size: clamp(36px, 5.4vw, 68px);
+  line-height: 1.04;
+  font-weight: 800;
+  letter-spacing: .01em;
+  color: #eef4fb;
 }
-.ws-cap-glyph { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; font-size: 18px; font-weight: 900; background: var(--c); color: #120e0a; flex: none; }
-.ws-cap-label { max-width: 0; overflow: hidden; white-space: nowrap; font-size: 13px; transition: max-width .7s var(--ease), margin .5s var(--ease); }
-.ws-cap-label small { color: var(--ink2); font-size: 12px; }
-@media (hover: hover) { .ws-cap:hover .ws-cap-label { max-width: 4em; margin: 0 10px 0 8px; } }
-.ws-cap.on { padding-right: 6px; background: color-mix(in srgb, var(--c) 32%, rgba(255, 255, 255, .06)); }
-.ws-cap.on .ws-cap-label { max-width: 26em; margin: 0 12px 0 10px; }
-.ws-caret { display: inline-block; width: 1px; height: 1em; margin-left: 2px; vertical-align: -.15em; background: currentColor; animation: caret 1s steps(1) infinite; }
-@keyframes caret { 50% { opacity: 0; } }
-.ws-try { position: absolute; right: -96px; top: -26px; font-family: 'Segoe Script', 'Brush Script MT', cursive; font-size: 15px; color: var(--gold); transform: rotate(-6deg); white-space: nowrap; pointer-events: none; }
+[data-theme="light"] .ws-headline h2 { color: #11151b; }
+
+/* 底部液态玻璃题材标签条：按压跟手、松手回弹 */
+.ws > .ws-dock[role="tablist"] {
+  position: absolute;
+  left: 50%;
+  bottom: 22px;
+  z-index: 5;
+  transform: translateX(-50%);
+  width: min(560px, calc(100% - 24px));
+  max-width: calc(100% - 24px);
+  padding: 5px;
+  border: 0;
+  border-radius: 999px;
+  overflow: visible;
+  background: var(--ws-dock-glaze), var(--ws-dock-bg);
+  -webkit-backdrop-filter: var(--ws-filter);
+  backdrop-filter: var(--ws-filter);
+  box-shadow:
+    0 0 0 .5px var(--ws-edge),
+    inset 0 1.5px 1px var(--ws-rim),
+    inset 0 -1px 1px var(--ws-edge),
+    0 12px 30px -12px var(--ws-shadow);
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.ws > .ws-dock[role="tablist"]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  background: linear-gradient(120deg, var(--ws-rim), transparent 18%, var(--ws-edge) 58%, transparent 74%, var(--ws-rim));
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: .85;
+}
+
+.ws-track {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  align-items: center;
+  width: 100%;
+}
+
+.ws-thumb {
+  position: absolute;
+  left: 0;
+  inset-block: 0;
+  z-index: 0;
+  border-radius: 999px;
+  opacity: 0;
+  pointer-events: none;
+  transform-origin: 0 50%;
+  background: var(--ws-dock-glaze), var(--ws-thumb-bg);
+  box-shadow:
+    inset 0 0 0 .75px var(--ws-edge),
+    inset 0 1.5px 1px var(--ws-rim),
+    inset 0 -1.5px 3px -1px var(--ws-edge),
+    0 3px 8px -3px var(--ws-shadow);
+  transition: opacity 200ms ease, scale 460ms var(--ease-back), box-shadow 280ms ease;
+}
+
+.ws > .ws-dock[role="tablist"][data-held] .ws-thumb {
+  scale: 1 1.1;
+  background:
+    radial-gradient(ellipse 60% 60% at var(--spot, 50%) 0%, var(--ws-rim), transparent),
+    var(--ws-thumb-held);
+  box-shadow:
+    inset 0 0 0 1px var(--ws-rim),
+    inset 0 -2px 3px var(--ws-edge),
+    0 6px 16px -6px var(--ws-shadow);
+}
+
+.ws-tab {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--ws-sub);
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  touch-action: pan-y;
+  transition: color 220ms ease, scale 420ms var(--ease-back);
+}
+
+.ws-track[data-glass-moving] .ws-thumb { opacity: 0 !important; }
+.ws-track[data-glass-traveling] .ws-tab.on { color: var(--ws-ink); }
+.ws > .ws-dock[role="tablist"][data-held] .ws-track[data-glass-moving] .ws-tab[data-preview] { scale: 1; }
+.ws-tab span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (hover: hover) {
+  .ws-tab:hover { color: var(--ws-ink); }
+}
+
+.ws-tab.on {
+  color: var(--ws-accent);
+  font-weight: 600;
+}
+
+/* 按住滑动时高亮跟随玻璃透镜，避免原选中项同时发亮 */
+.ws > .ws-dock[role="tablist"][data-held] .ws-tab.on { color: var(--ws-ink); }
+.ws > .ws-dock[role="tablist"][data-held] .ws-tab[data-preview] {
+  color: var(--ws-accent);
+  scale: 1.07;
+}
+
+.ws-tab:focus-visible {
+  outline: 2px solid var(--ws-accent);
+  outline-offset: -2px;
+}
+
+/* 移动端压感交给跟手透镜自身，避免和通用 press.js 缩放出冲突 */
+.ui-mobile .ws > .ws-dock[role="tablist"] .ws-tab[data-touch-down] { scale: 1; }
 
 @media (max-width: 760px) {
-  .ws { height: 520px; border-radius: 22px; }
-  .ws-glyph { font-size: 190px; right: -6px; top: 60%; opacity: .92; }
-  .ws-dock { left: 12px; right: 12px; transform: none; overflow-x: auto; scrollbar-width: none; justify-content: flex-start; }
-  .ws-dock::-webkit-scrollbar { display: none; }
-  .ws-cap.on .ws-cap-label { max-width: 6em; }
-  .ws-cap-label small { display: none; }
-  .ws-try { display: none; }
-  .ws-headline { bottom: 96px; }
+  .ws { height: 460px; border-radius: 22px; }
+  .ws-overview {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 22px 20px 84px;
+  }
+  .ws > .ws-overview > .ws-back { flex: none; gap: 6px; }
+  .ws-preview { align-self: center; }
+  .ws-preview-card { width: clamp(74px, 21vw, 96px); border-radius: 10px; }
+  .ws-preview-card + .ws-preview-card { margin-left: -14px; }
+  .ws-p3, .ws-p4 { display: none; }
+  .ws-headline { left: 16px; bottom: 82px; padding: 12px 18px 14px; border-radius: 18px; }
+  .ws-headline h2 { font-size: clamp(32px, 9vw, 44px); }
   .ws-collage { grid-template-columns: repeat(4, 1fr); }
+  .ws > .ws-dock[role="tablist"] {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    transform: none;
+    width: auto;
+    max-width: none;
+  }
 }
-/* 手机竖屏（iPhone SE 到 16 Pro、360 宽的安卓）：「全部」+ 五个世界原来要 346px，SE 上只有 319px，「谜」被切掉一半。收紧间距放得下 */
+
+/* iPhone 手机端卡片高度较矮（320–400px），封面预览按比例收小，留出充足留白 */
+.ui-mobile .ws-overview { padding: 20px 18px 90px; }
+.ui-mobile .ws-preview-card { width: clamp(75px, min(26vw, 12svh), 110px); }
+@media (max-width: 600px) {
+  .ui-mobile .ws-overview { gap: 8px; }
+  .ui-mobile .ws-preview-card + .ws-preview-card { margin-left: -12px; }
+  .ui-mobile .ws-p0 { transform: translateY(6px) rotate(-7deg); }
+  .ui-mobile .ws-p1 { transform: translateY(-3px); z-index: 4; }
+  .ui-mobile .ws-p2 { transform: translateY(6px) rotate(7deg); }
+}
+.ui-mobile .ws-headline { left: 16px; bottom: 76px; padding: 11px 16px 13px; }
+.ui-mobile .ws-headline h2 { font-size: clamp(30px, 8.5vw, 40px); }
+
+/* 320px 窄屏：保证 6 个标签同排放下，且每格保持 44px 触控宽度 */
 @media (max-width: 420px) {
-  .ws-dock { gap: 4px; padding: 6px; }
-  .ws-all { padding: 0 11px; }
+  .ws > .ws-dock[role="tablist"],
+  .ui-mobile .ws > .ws-dock[role="tablist"] {
+    left: 8px;
+    right: 8px;
+    bottom: 10px;
+    padding: 4px;
+  }
+  .ws-tab {
+    padding: 0 2px;
+    font-size: 12px;
+  }
+  .ws-overview { padding: 18px 16px 74px; }
+  .ws-back-title { font-size: 28px; }
+  .ws-preview-card { width: 64px; }
+  .ws-preview-card + .ws-preview-card { margin-left: -12px; }
 }
-@media (prefers-reduced-motion: reduce) { .ws-collage { animation: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ws-collage { animation: none; }
+  .ws > .ws-dock[role="tablist"] .ws-thumb,
+  .ws > .ws-dock[role="tablist"] .ws-tab {
+    scale: 1 !important;
+    transition: none;
+  }
+}
+
+:is(.a11y-solid, .a11y-contrast) .ws {
+  --ws-filter: none;
+  --ws-dock-glaze: linear-gradient(transparent, transparent);
+  --ws-card-glaze: linear-gradient(transparent, transparent);
+  --ws-dock-bg: var(--sys-bg2, #1c1c1e);
+  --ws-card-bg: var(--sys-bg2, #1c1c1e);
+}
+[data-theme="light"]:is(.a11y-solid, .a11y-contrast) .ws {
+  --ws-dock-bg: var(--sys-elevated, #ffffff);
+  --ws-card-bg: var(--sys-elevated, #ffffff);
+  --ws-thumb-bg: var(--sys-bg2, #e9edf3);
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .ws {
+    --ws-filter: none;
+    --ws-dock-glaze: linear-gradient(transparent, transparent);
+    --ws-card-glaze: linear-gradient(transparent, transparent);
+  }
+}

@@ -3,10 +3,10 @@ import { useEffect, useState } from 'react';
 import { acctKey } from './accounts.js';
 
 export const READER_THEMES = {
-  night: { label: '夜读', page: '#0d0b09', text: '#d9d2c3', link: '#e9cb8b', chrome: '#080706' },
-  paper: { label: '纸白', page: '#f6f3ec', text: '#2f2b25', link: '#9a6f2a', chrome: '#ebe6dc' },
-  sepia: { label: '羊皮', page: '#efe3c8', text: '#4e3f2b', link: '#9a5b1e', chrome: '#e3d5b6' },
-  oled: { label: '纯黑', page: '#000000', text: '#a8a39a', link: '#c9ad73', chrome: '#000000' },
+  night: { label: '夜读', page: '#101216', text: '#d7dce5', link: '#82baff', chrome: '#090b0f' },
+  paper: { label: '纸白', page: '#f6f3ec', text: '#2f2b25', link: '#175cba', chrome: '#ebe6dc' },
+  sepia: { label: '羊皮', page: '#efe3c8', text: '#4e3f2b', link: '#235a9d', chrome: '#e3d5b6' },
+  oled: { label: '纯黑', page: '#000000', text: '#a6abb3', link: '#82baff', chrome: '#000000' },
 };
 export const READER_FONTS = {
   serif: { label: '宋体', stack: '"Noto Serif SC", "Songti SC", "STSong", "SimSun", serif' },

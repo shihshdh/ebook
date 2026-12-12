@@ -247,7 +247,7 @@ export default function DiscShelf({ books, onOpen, eyebrow = '本周新装订' }
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       const t = e.target;
-      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.closest('[role=dialog]'))) return;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.closest?.('[role=dialog]'))) return;
       e.preventDefault();
       go(Math.round(motion.current.target) + (e.key === 'ArrowRight' ? 1 : -1));
     };

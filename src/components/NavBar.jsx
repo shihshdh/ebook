@@ -7,6 +7,7 @@ import { LiquidSpring, prefersReduced } from '../lib/motion.js';
 import { isIOS, mobileUI } from '../lib/native.js';
 import { useTheme } from '../lib/theme.js';
 import AccountMenu from './AccountMenu.jsx';
+import { DockLens } from './GlassControls.jsx';
 import GlassTabBar from './GlassTabBar.jsx';
 import { useRss } from '../lib/rss.js';
 
@@ -169,7 +170,7 @@ function useLiquidThumb(trackRef, thumbRef, activeIndex, count) {
 
 // 左右两半：框（裁剪、跳格）> 胶囊（见上面）
 const Half = ({ right }) => <span className={`lt-clip${right ? ' lt-r' : ''}`}><span className="lt-cap" /></span>;
-const Thumb = ({ refEl }) => <span className="liquid-thumb" ref={refEl} aria-hidden="true"><Half /><Half right /></span>;
+const Thumb = ({ refEl }) => <span className="liquid-thumb" data-glass-skip="" ref={refEl} aria-hidden="true"><Half /><Half right /></span>;
 
 // 「订阅」只在导入过订阅源后出现，没用这功能的人导航不多一格
 const RSS_TAB = { to: '/rss', label: '订阅', en: 'FEEDS', icon: 'rss' };
@@ -192,10 +193,11 @@ export default function NavBar({ hidden }) {
           <span className="wordmark-latin">EBOOK</span>
         </NavLink>
         <nav className="topnav glass" ref={topTrack} aria-label="主导航">
+          <DockLens value={active} />
           <Thumb refEl={topThumb} />
-          {tabs.map(t => (
+          {tabs.map((t, i) => (
             <NavLink key={t.to} to={t.to} end={t.to === '/'} data-tab className="topnav-item">
-              {t.label}
+              {i === active && <i data-glass-highlight="" aria-hidden="true" />}{t.label}
             </NavLink>
           ))}
         </nav>
@@ -213,9 +215,11 @@ export default function NavBar({ hidden }) {
         <GlassTabBar tabs={tabs.filter(t => t.to !== '/search')} searchTab={tabs.find(t => t.to === '/search')} hidden={hidden} />
       ) : (
         <nav className={`tabbar glass ${hidden ? 'is-hidden' : ''}`} ref={botTrack} aria-label="主导航">
+          <DockLens value={active} />
           <Thumb refEl={botThumb} />
-          {tabs.map(t => (
+          {tabs.map((t, i) => (
             <NavLink key={t.to} to={t.to} end={t.to === '/'} data-tab className="tabbar-item">
+              {i === active && <i data-glass-highlight="" aria-hidden="true" />}
               <Icon name={t.icon} size={22} />
               <span>{t.label}</span>
             </NavLink>

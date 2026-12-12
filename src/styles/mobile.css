@@ -3,10 +3,9 @@
    参考 Apple HIG（Materials / Tab bars / Color / Typography / Buttons / Scroll views / Sheets）和 iPhone 原生「图书」；
    安卓用同一套（用户要两端一致），字体落到系统字体（Roboto / 思源黑体），触感走安卓的语义触感：
      · 颜色用 iOS 的语义色：背景分层（systemBackground / secondarySystemBackground）、四级文字、分隔线、填充色，
-       全 App 只有一个强调色（金），小字对比度不低于 4.5:1
+       全 App 只有一个强调色（蓝），小字对比度不低于 4.5:1
      · 字号走 iOS 的字号表（34 大标题 / 22 / 20 / 17 正文 / 15 / 13 / 12 / 11），界面字用系统字体，正文阅读才用书的字体
-     · 液态玻璃只给「功能层」：标签栏、悬浮按钮、详情面板、提示、阅读器工具栏；页面里的内容卡片用实色分组卡片
-       （HIG：Don't use Liquid Glass in the content layer）
+     · 液态玻璃用于标签栏、悬浮按钮、详情面板、提示、阅读器工具栏及首页展示卡片，其余内容用实色分组卡片
      · 触控区至少 44pt，页边距 16pt，圆角同心
    a11y-* 和 keyboard-open 由 main.jsx / lib/ios-viewport.js 挂在 <html> 上
    ============================================================ */
@@ -18,8 +17,8 @@
   --sys-bg3: #ffffff;                      /* tertiary：卡片里再分一层 */
   --sys-elevated: #ffffff;                 /* 面板、弹层 */
   --label: #000000;
-  --label2: rgba(60, 60, 67, .6);          /* secondaryLabel */
-  --label2-sm: rgba(60, 60, 67, .76);      /* 13px 以下的小字：iOS 原值只有 3.4:1，小字加深到 4.6:1 */
+  --label2: rgba(31, 44, 62, .76);          /* secondaryLabel */
+  --label2-sm: var(--muted-ink);      /* 13px 以下的小字：iOS 原值只有 3.4:1，小字加深到 4.6:1 */
   --label3: rgba(60, 60, 67, .3);          /* tertiaryLabel：占位、停用 */
   --label4: rgba(60, 60, 67, .18);
   --sep: rgba(60, 60, 67, .29);            /* separator（0.5px 细线） */
@@ -28,10 +27,10 @@
   --fill2: rgba(120, 120, 128, .16);
   --fill3: rgba(118, 118, 128, .12);
   --fill4: rgba(116, 116, 128, .08);
-  --tint: #94661a;                         /* 强调色（字、图标）：白底 5.0:1 */
-  --tint-fill: #e8bc6a;                    /* 强调色底（主按钮），上面压深色字 10:1 */
-  --on-tint: #1d1606;
-  --tint-soft: rgba(196, 140, 40, .14);    /* 强调色的浅底（选中行、标记） */
+  --tint: var(--blue-ink-light);
+  --tint-fill: var(--action-fill);
+  --on-tint: #ffffff;
+  --tint-soft: rgba(22, 104, 224, .14);    /* 强调色的浅底（选中行、标记） */
   --green: #34c759;
   --red: #ff3b30;
   --shadow-cover: 0 1px 2px rgba(0, 0, 0, .08), 0 6px 16px -6px rgba(0, 0, 0, .28);
@@ -62,8 +61,8 @@
   --sys-bg3: #2c2c2e;
   --sys-elevated: #1c1c1e;
   --label: #ffffff;
-  --label2: rgba(235, 235, 245, .6);
-  --label2-sm: rgba(235, 235, 245, .66);
+  --label2: rgba(230, 238, 250, .74);
+  --label2-sm: var(--muted-ink);
   --label3: rgba(235, 235, 245, .3);
   --label4: rgba(235, 235, 245, .16);
   --sep: rgba(84, 84, 88, .65);
@@ -72,10 +71,10 @@
   --fill2: rgba(120, 120, 128, .32);
   --fill3: rgba(118, 118, 128, .24);
   --fill4: rgba(118, 118, 128, .18);
-  --tint: #e6b65c;
-  --tint-fill: #e6b65c;
-  --on-tint: #1d1606;
-  --tint-soft: rgba(230, 182, 92, .18);
+  --tint: var(--blue-ink-dark);
+  --tint-fill: var(--action-fill);
+  --on-tint: var(--on-accent);
+  --tint-soft: rgba(89, 164, 255, .18);
   --green: #30d158;
   --red: #ff453a;
   --shadow-cover: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 18px -6px rgba(0, 0, 0, .7);
@@ -99,8 +98,8 @@
   color-scheme: dark;
 }
 /* 增强对比度（系统设置 → 辅助功能，原生桥接写上 a11y-contrast；prefers-contrast 作后备） */
-.ui-mobile.a11y-contrast[data-theme="light"] { --label2: rgba(60, 60, 67, .82); --label2-sm: rgba(60, 60, 67, .86); --sep: rgba(60, 60, 67, .5); --tint: #7a520f; --lg-edge: rgba(0, 0, 0, .3); --lg-bg: rgba(255, 255, 255, .9); }
-.ui-mobile.a11y-contrast[data-theme="dark"] { --label2: rgba(235, 235, 245, .82); --label2-sm: rgba(235, 235, 245, .86); --sep: rgba(84, 84, 88, 1); --tint: #f2cb7e; --lg-edge: rgba(255, 255, 255, .4); --lg-bg: rgba(28, 28, 30, .92); }
+.ui-mobile.a11y-contrast[data-theme="light"] { --label2: rgba(60, 60, 67, .82); --label2-sm: rgba(60, 60, 67, .86); --sep: rgba(60, 60, 67, .5); --tint: #064899; --lg-edge: rgba(0, 0, 0, .3); --lg-bg: rgba(255, 255, 255, .9); }
+.ui-mobile.a11y-contrast[data-theme="dark"] { --label2: rgba(235, 235, 245, .82); --label2-sm: rgba(235, 235, 245, .86); --sep: rgba(84, 84, 88, 1); --tint: #a5ceff; --lg-edge: rgba(255, 255, 255, .4); --lg-bg: rgba(28, 28, 30, .92); }
 /* 降低透明度：玻璃换成实色 */
 .ui-mobile.a11y-solid[data-theme="light"] { --lg-bg: #f9f9f9; --lg-filter: none; --lg-lens: #ffffff; --lg-dense: #ffffff; }
 .ui-mobile.a11y-solid[data-theme="dark"] { --lg-bg: #1c1c1e; --lg-filter: none; --lg-lens: #2c2c2e; --lg-dense: #1c1c1e; }
@@ -219,7 +218,7 @@
 }
 .ui-mobile .search-box::before, .ui-mobile .search-box::after { display: none; }
 .ui-mobile .search-box input { font-size: 17px; color: var(--label); }
-.ui-mobile .search-box input::placeholder { color: var(--label3); }
+.ui-mobile .search-box input::placeholder { color: var(--muted-ink); opacity: 1; }
 .ui-mobile .search-box:focus-within { box-shadow: 0 0 0 2px var(--tint-soft); }
 
 /* ---------- 内容层：实色分组卡片，不是玻璃 ---------- */
@@ -232,7 +231,7 @@
 /* ---------- 液态玻璃（功能层） ----------
    做法：半透明底 + 背景模糊增饱和（WebKit 在 iOS 上把 backdrop-filter 交给系统的 CABackdropLayer，和原生毛玻璃是同一套）
    + 一圈 0.5px 的暗边 + 上亮下暗的内高光（玻璃的厚度）+ 一道沿边走的镜面反光 + 浮起的阴影。
-   折射在 WebKit 里做不了，用透镜里放大的拷贝和色散边模拟（GlassTabBar.jsx） */
+   支持 WebGL2 时用光学透镜，否则用放大的图标和色散边（GlassTabBar.jsx） */
 .ui-mobile .lg-glass {
   position: relative; isolation: isolate;
   background: var(--lg-bg); -webkit-backdrop-filter: var(--lg-filter); backdrop-filter: var(--lg-filter);
@@ -294,7 +293,7 @@
 .lg-lens::before {
   content: ''; position: absolute; inset: 0; z-index: 3; border-radius: inherit; padding: 1.5px; pointer-events: none;
   background: linear-gradient(150deg, rgba(255, 255, 255, .95) 0%, rgba(255, 255, 255, .35) 26%, rgba(255, 255, 255, 0) 48%,
-    rgba(150, 190, 255, .32) 70%, rgba(255, 214, 170, .38) 86%, rgba(255, 255, 255, .7) 100%);
+    rgba(150, 190, 255, .32) 70%, rgba(185, 209, 240, .38) 86%, rgba(255, 255, 255, .7) 100%);
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
   filter: blur(.3px);
 }
@@ -368,43 +367,18 @@ html:has(.reader2) .ios-edge, html.sheet-open .ios-edge-bottom { display: none; 
 @keyframes reveal { from { opacity: 0; transform: translate3d(0, 10px, 0); } }
 
 /* ---------- 首页 ---------- */
-.ui-mobile .hero { height: auto; min-height: 0; padding: calc(var(--safe-t) + 18px) 0 8px; align-content: start; overflow: visible; }
-.ui-mobile .hero::after { display: none; }
-.ui-mobile .hero-river, .ui-mobile .river-fallback { opacity: .55; }
-.ui-mobile .hero-grid { display: flex; flex-direction: column; align-items: stretch; gap: 22px; padding: 0 max(var(--gutter), var(--safe-r)) 0 max(var(--gutter), var(--safe-l)); }
-.ui-mobile .hero-copy { max-width: none; }
-.ui-mobile .hero-copy .eyebrow { margin: 0; color: var(--tint); }
-.ui-mobile .hero-title { margin: 4px 0 8px; font-family: var(--sans); font-size: 34px; line-height: 41px; font-weight: 800; letter-spacing: .01em; text-shadow: none; }
-.ui-mobile .hero-title .foil { background-image: linear-gradient(100deg, var(--tint) 0%, color-mix(in srgb, var(--tint) 70%, #fff) 50%, var(--tint) 100%); }
-.ui-mobile .hero-sub { margin: 0 0 16px; font-size: 15px; line-height: 20px; color: var(--label2); }
-/* 主按钮占满一行、书名太长就省略；次按钮跟在后面 */
-.ui-mobile .hero-cta { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
-.ui-mobile .hero-cta .btn { min-height: 50px; padding: 0 20px; font-size: 17px; }
-.ui-mobile .hero-cta .btn-gold { justify-content: flex-start; }
-.ui-mobile .hero-cta .btn:not(.btn-gold) { padding: 0 18px; }
-.ui-mobile .hero-scroll { display: none; }
-.ui-mobile .home-body { padding-top: 26px; }
+/* 保留首页的书刊排版与玻璃层次；触屏不再切成扁平的低效果版本。
+   使用 lg 变量，使系统「降低透明度」仍能切换成不透明背景。 */
+.ui-mobile .home { --serif: 'Noto Serif SC', 'Songti SC', 'STSong', 'SimSun', serif; }
+.ui-mobile .home .hero-title { font-family: var(--serif); }
+.ui-mobile .home .glass {
+  background: var(--lg-bg); isolation: isolate;
+  -webkit-backdrop-filter: var(--lg-filter); backdrop-filter: var(--lg-filter);
+  box-shadow: 0 0 0 .5px var(--lg-edge), inset 0 1px 1px var(--lg-hi), inset 0 -1px 1px var(--lg-lo), var(--lg-shadow);
+}
+.ui-mobile .home-body { padding-top: 20px; }
 .ui-mobile .home-section { margin-bottom: 34px; }
 .ui-mobile .home-folder .ff-stage { margin-top: 0; }
-/* 今日一本 */
-.ui-mobile .pick { padding: 16px; border-radius: var(--r-lg); max-width: none; }
-.ui-mobile .pick .eyebrow { margin: 0 0 12px; }
-.ui-mobile .pick-body { grid-template-columns: 92px minmax(0, 1fr); gap: 14px; }
-.ui-mobile .pick-cover .cover, .ui-mobile .pick-sheen { border-radius: 6px; }
-.ui-mobile .pick-cover .cover { box-shadow: var(--shadow-cover); }
-.ui-mobile .pick-text h3 { font-family: var(--sans); font-size: 20px; line-height: 25px; font-weight: 700; margin: 0 0 4px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.ui-mobile .pick-by { font-size: 13px; color: var(--label2-sm); margin: 0 0 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ui-mobile .pick-actions { margin-top: 14px; padding-top: 12px; border-top: .5px solid var(--sep); align-items: center; }
-/* 数据条 */
-.ui-mobile .stats { margin: 0 0 30px; padding: 4px 0; border-radius: var(--r-card); }
-.ui-mobile .stat { padding: 12px 16px; gap: 0; }
-.ui-mobile .stat + .stat, .ui-mobile .stat:nth-child(n + 3) { border-color: var(--sep); border-width: 0; }
-.ui-mobile .stat:nth-child(2n) { border-left: .5px solid var(--sep); }
-.ui-mobile .stat:nth-child(n + 3) { border-top: .5px solid var(--sep); }
-.ui-mobile .stat:nth-child(5) { border-left: 0; }
-.ui-mobile .stat .eyebrow { font-size: 12px; line-height: 16px; }
-.ui-mobile .stat strong { font-family: var(--rounded); font-size: 28px; line-height: 34px; font-weight: 700; letter-spacing: 0; }
-.ui-mobile .stat > span { font-size: 13px; color: var(--label2-sm); }
 /* 接着读 */
 .ui-mobile .continue-row { grid-auto-columns: minmax(264px, 80%); gap: 12px; margin: 0 calc(-1 * var(--gutter)); padding: 0 var(--gutter) 4px; scroll-padding: 0 var(--gutter); scroll-snap-type: x mandatory; }
 .ui-mobile .continue-card { grid-template-columns: 58px minmax(0, 1fr); gap: 12px; padding: 10px; border: 0; border-radius: var(--r-md); background: var(--sys-bg2); scroll-snap-align: start; }
@@ -413,8 +387,8 @@ html:has(.reader2) .ios-edge, html.sheet-open .ios-edge-bottom { display: none; 
 .ui-mobile .continue-meta small { font-size: 12px; color: var(--label2-sm); }
 .ui-mobile .bar { height: 4px; background: var(--fill2); }
 .ui-mobile .bar i { background: var(--tint); }
-/* 近年佳作、插图重制版：平铺在页面上，不套卡片（「图书」的排法） */
-.ui-mobile :is(.rank, .illus).glass { background: none; padding: 0; border-radius: 0; }
+/* 近年佳作、插图重制版：恢复卡片边界和留白。 */
+.ui-mobile .home :is(.rank, .illus).glass { padding: 18px; border-radius: var(--r-lg); }
 .ui-mobile .editorial { gap: 34px; }
 .ui-mobile .rank li + li { border-top: 0; }
 .ui-mobile .rank li button { grid-template-columns: 26px 40px minmax(0, 1fr); gap: 12px; padding: 8px 0; border-radius: 10px; }
@@ -454,11 +428,10 @@ html:has(.reader2) .ios-edge, html.sheet-open .ios-edge-bottom { display: none; 
 .ui-mobile .disc { filter: none; }
 .ui-mobile .disc-face { box-shadow: inset 0 0 0 1px var(--line2); }
 .ui-mobile .disc-stage { height: clamp(230px, 32svh, 300px); }
-.ui-mobile .pick, .ui-mobile .rank, .ui-mobile .illus, .ui-mobile .stats { contain: paint; }
+.ui-mobile .rank, .ui-mobile .illus { contain: paint; }
 
 /* ---------- 探索、搜索 ---------- */
 .ui-mobile .ws { height: clamp(320px, 44svh, 400px); border-radius: var(--r-lg); }
-.ui-mobile .ws-glyph { font-size: clamp(110px, 30vw, 140px); top: 64%; right: 14px; }
 .ui-mobile .filters { margin: 18px 0; gap: 10px; }
 .ui-mobile .filters-row { gap: 8px; }
 .ui-mobile .filters-tags { gap: 8px; margin: 0 calc(-1 * var(--gutter)); padding: 0 var(--gutter) 2px; }
@@ -537,11 +510,15 @@ html.ui-mobile:has(.shelf-managebar) .toasts { bottom: calc(var(--chrome-b) + 70
   left: max(var(--sheet-gap), var(--safe-l)); right: max(var(--sheet-gap), var(--safe-r)); bottom: var(--sheet-bottom); width: auto;
   max-height: var(--sheet-height);
   overflow: hidden; isolation: isolate;
-  border-radius: 34px; background: var(--sys-elevated);
-  box-shadow: 0 0 0 .5px var(--lg-edge), 0 -10px 40px -10px rgba(0, 0, 0, .25);
+  border-radius: 34px; background: var(--lg-dense);
+  -webkit-backdrop-filter: var(--lg-filter); backdrop-filter: var(--lg-filter);
+  box-shadow: inset 0 1px 1px var(--lg-hi), inset 1px 0 1px var(--lg-lo),
+    0 0 0 .5px var(--lg-edge), 0 -10px 40px -10px rgba(0, 0, 0, .25);
   animation: ios-sheet-in 520ms var(--spring) backwards; transition: transform 420ms var(--spring);
 }
 .ui-mobile .sheet.is-partial { height: var(--sheet-height); }
+.ui-mobile .sheet[data-pulling] .sheet-grip { width: 52px; background: var(--tint); }
+.ui-mobile .sheet .sheet-grip { transition: width 420ms var(--bounce), background 220ms; }
 @keyframes ios-sheet-in { from { transform: translate3d(0, 105%, 0); } }
 .ui-mobile .sheet-layer.is-closing .sheet { animation: ios-sheet-out 260ms cubic-bezier(.4, 0, 1, 1) forwards; }
 .ui-mobile .sheet-layer.is-closing .sheet-scrim { animation: fade-out 240ms ease forwards; }
@@ -584,29 +561,7 @@ html.ui-mobile:has(.shelf-managebar) .toasts { bottom: calc(var(--chrome-b) + 70
 .ui-mobile.keyboard-open .sheet-body { padding-bottom: 20px; }
 .ui-mobile.keyboard-open .reader2 { top: var(--visual-top, 0px); bottom: auto; height: var(--visual-height, 100dvh); }
 
-/* ---------- 世界切换：和电脑同一套推拉镜头，只把底部图标排换成玻璃 ---------- */
 .ui-mobile .ws { border: 0; }
-/* 和底栏同一种玻璃（--lg-*，跟着明暗走）。以前写死成深色，浅色主题里压在米色拼贴上是一条灰褐色，「全部」也看不清 */
-.ui-mobile .ws-dock {
-  left: 12px; right: 12px; bottom: 12px; padding: 6px; border: 0;
-  background: var(--lg-bg); -webkit-backdrop-filter: var(--lg-filter); backdrop-filter: var(--lg-filter);
-  box-shadow: 0 0 0 .5px var(--lg-edge), inset 0 1px 1px var(--lg-hi), inset 0 -1px 1px var(--lg-lo), var(--lg-shadow);
-}
-.ui-mobile .ws-all:not(.on) { color: var(--label2-sm); }
-/* 标题压在拼贴上：左下这块压暗（浅色主题压亮）一些，封面上的竖排书名不再从「恋爱之境」中间穿过去；右上的封面照样看得清 */
-.ui-mobile .ws-shade {
-  background: linear-gradient(90deg, rgba(8, 7, 6, .92) 0%, rgba(8, 7, 6, .72) 42%, rgba(8, 7, 6, .1) 80%),
-    linear-gradient(0deg, rgba(8, 7, 6, .86) 0%, rgba(8, 7, 6, .6) 32%, transparent 64%);
-}
-.ui-mobile[data-theme="light"] .ws-shade {
-  background: linear-gradient(90deg, rgba(246, 241, 232, .96) 0%, rgba(246, 241, 232, .8) 42%, rgba(246, 241, 232, .1) 80%),
-    linear-gradient(0deg, rgba(246, 241, 232, .92) 0%, rgba(246, 241, 232, .68) 32%, transparent 64%);
-}
-.ui-mobile .ws-back-title { font-family: var(--sans); font-size: 30px; line-height: 36px; font-weight: 800; }
-.ui-mobile .ws-back { left: 20px; top: 26px; }
-.ui-mobile .ws-headline { left: 20px; bottom: 84px; }
-.ui-mobile .ws-headline h2 { font-family: var(--sans); font-size: 44px; line-height: 1; font-weight: 800; }
-.ui-mobile .ws-tagline { font-size: 15px; color: var(--ink2); }   /* 跟主题走：浅色拼贴上是深字，深色上是浅字 */
 
 /* ============================================================
    阅读器：照「图书」——正文是一张纸；菜单都是浮在纸上的玻璃
@@ -745,8 +700,6 @@ html.ui-mobile:has(.shelf-managebar) .toasts { bottom: calc(var(--chrome-b) + 70
   .lg-tab { flex-direction: row; gap: 6px; font-size: 13px; }
   .lg-tab svg { width: 21px; height: 21px; }
   .ui-mobile .page { padding-top: calc(var(--safe-t) + 12px); }
-  .ui-mobile .hero-grid { flex-direction: row; align-items: center; }
-  .ui-mobile .hero-grid > * { flex: 1; }
   .ui-mobile .sheet { left: 50%; right: auto; width: min(560px, calc(100% - 24px)); translate: -50% 0; top: max(8px, var(--safe-t)); bottom: max(8px, var(--safe-b)); --sheet-height: calc(var(--visual-height, 100dvh) - max(8px, var(--safe-t)) - max(8px, var(--safe-b))); }
   .ui-mobile .reader2 .rd-panel.as-pop { left: 50%; right: auto; width: min(520px, calc(100% - 24px)); translate: -50% 0; max-height: calc(var(--visual-height, 100dvh) - var(--safe-t) - var(--tab-h) - 40px); }
 }
@@ -762,7 +715,7 @@ html.ui-mobile:has(.shelf-managebar) .toasts { bottom: calc(var(--chrome-b) + 70
 }
 .ui-mobile :is(.shelf-search, .rss-search):focus-within { color: var(--label2); box-shadow: 0 0 0 2px var(--tint-soft); }
 .ui-mobile :is(.shelf-search, .rss-search) input { width: 100%; font-size: 17px; color: var(--label); }
-.ui-mobile :is(.shelf-search, .rss-search) input::placeholder { color: var(--label3); }
+.ui-mobile :is(.shelf-search, .rss-search) input::placeholder { color: var(--muted-ink); opacity: 1; }
 .ui-mobile .shelf-sort { font-size: 15px; gap: 6px; }
 .ui-mobile .shelf-sort .muted { color: var(--label2); }
 .ui-mobile .shelf-sort select {

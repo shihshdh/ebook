@@ -5,6 +5,7 @@ import { enabledPlugins } from '../plugins/registry.js';
 const state = {
   status: 'idle',      // idle | loading | ready | error
   message: '',
+  warning: '',         // 部分书目未载入，或因更新失败仍在使用旧书目
   books: [],
   byId: new Map(),
   tags: [],            // [[tag, count]] 按数量降序
@@ -20,39 +21,62 @@ const emit = () => { snapshot = { ...state }; subs.forEach(fn => fn()); };
 const byUpdated = (a, b) => { const x = a.updated || '', y = b.updated || ''; return x < y ? 1 : x > y ? -1 : 0; };
 function ingest(results) {
   const books = results.flatMap(r => r.books);
+  const failed = results.filter(r => r.error);
+  const error = !books.length && failed.length ? failed[0].error : null;
+  const warning = error ? '' : failed.map(r => r.books.length
+    ? `${r.label}更新失败，已保留上次书目` : `${r.label}未能载入`).join('，');
   books.sort(byUpdated);
   const byId = new Map(books.map(b => [b.id, b]));
   const counts = new Map();
   for (const b of books) for (const t of b.tags) counts.set(t, (counts.get(t) || 0) + 1);
   Object.assign(state, {
-    books, byId, status: 'ready', message: '', error: null,
+    books, byId, status: error ? 'error' : 'ready', warning, error,
+    message: error ? '书库打不开：' + (error.message || '网络错误') : '',
     tags: [...counts].sort((a, b) => b[1] - a[1]),
     fetchedAt: Math.max(0, ...results.map(r => r.fetchedAt || 0)),
   });
   emit();
 }
 
-let inflight = null;
+// 只保留仍启用的插件各自上次载入的书目。刷新失败时，其他成功插件不能把它们冲掉。
+const byCatalog = new Map();
+let inflight = null, generation = 0;
 export function loadLibrary({ force = false } = {}) {
-  if (inflight && !force) return inflight;
+  const catalogs = enabledPlugins().filter(p => p.kind === 'catalog');
+  const key = JSON.stringify(catalogs.map(p => p.id));
+  if (!force && inflight?.key === key) return inflight.promise;
+  const run = ++generation;
+  const publish = () => ingest(catalogs.map(p => byCatalog.get(p.id)).filter(Boolean));
+  const before = byCatalog.size;
+  for (const id of byCatalog.keys()) if (!catalogs.some(p => p.id === id)) byCatalog.delete(id);
+  if (byCatalog.size !== before) publish();
   state.status = state.books.length ? state.status : 'loading';
   state.message = '正在打开书库…';
   emit();
-  const catalogs = enabledPlugins().filter(p => p.kind === 'catalog');
-  inflight = Promise.all(catalogs.map(p => p.load({
-    force,
-    onStatus: (m) => { state.message = m; emit(); },
-    onUpdate: () => { inflight = null; loadLibrary(); },
-  }).catch(err => { console.error(`[${p.id}]`, err); return { books: [], error: err }; })))
-    .then(results => {
-      const errors = results.filter(r => r.error);
-      if (errors.length === results.length && results.length) {
-        Object.assign(state, { status: 'error', error: errors[0].error, message: '书库打不开：' + (errors[0].error?.message || '网络错误') });
-        emit();
-      } else ingest(results);
-    })
-    .finally(() => { inflight = null; });
-  return inflight;
+  let ready = false;
+  const promise = Promise.all(catalogs.map(async p => {
+    const receive = result => {
+      if (run !== generation) return;
+      const previous = byCatalog.get(p.id);
+      if (result.error) {
+        const fallback = result.books?.length ? result : previous;
+        byCatalog.set(p.id, { books: [], ...fallback, label: p.short || p.name || p.id, error: result.error });
+      } else byCatalog.set(p.id, result);
+      if (ready) publish();   // 过期缓存的后台刷新，只更新这一个插件
+    };
+    try {
+      receive(await p.load({
+        force,
+        onStatus: m => { if (run === generation) { state.message = m; emit(); } },
+        onUpdate: receive,
+      }));
+    } catch (error) { receive({ error }); }
+  })).then(() => {
+    if (run === generation) { ready = true; publish(); }
+    return snapshot;
+  }).finally(() => { if (run === generation) inflight = null; });
+  inflight = { key, promise };
+  return promise;
 }
 
 export function useLibrary() {
@@ -127,11 +151,11 @@ export function searchBooks(books, q, { tags = [], status = '', illustrated = fa
 
 // ---------- "世界"：探索页的五个题材入口（效果 ①） ----------
 export const WORLDS = [
-  { id: 'fantasy', tag: '奇幻', glyph: '幻', color: '#7c6bd6', glow: 'rgba(124,107,214,.55)', tagline: '剑与魔法，龙与远方的地图' },
-  { id: 'campus', tag: '校园', glyph: '青', color: '#e58a73', glow: 'rgba(229,138,115,.55)', tagline: '放学后的天台，和没说出口的话' },
-  { id: 'scifi', tag: '科幻', glyph: '星', color: '#4fa3c7', glow: 'rgba(79,163,199,.55)', tagline: '机械、星海，和更远一点的明天' },
-  { id: 'romance', tag: '恋爱', glyph: '恋', color: '#d9738f', glow: 'rgba(217,115,143,.55)', tagline: '心跳比翻页声更响的那些夜晚' },
-  { id: 'mystery', tag: '悬疑', glyph: '谜', color: '#c9a35c', glow: 'rgba(201,163,92,.55)', tagline: '每一行字都可能是线索' },
+  { id: 'fantasy', tag: '奇幻', glyph: '幻', color: '#7790c1', glow: 'rgba(119,144,193,.42)' },
+  { id: 'campus', tag: '校园', glyph: '青', color: '#739bbc', glow: 'rgba(115,155,188,.42)' },
+  { id: 'scifi', tag: '科幻', glyph: '星', color: '#4b91c5', glow: 'rgba(75,145,197,.42)' },
+  { id: 'romance', tag: '恋爱', glyph: '恋', color: '#8694ab', glow: 'rgba(134,148,171,.42)' },
+  { id: 'mystery', tag: '悬疑', glyph: '谜', color: '#607eab', glow: 'rgba(96,126,171,.42)' },
 ];
 
 // ---------- 推荐 ----------

@@ -1,4 +1,4 @@
-// 明暗主题：light（象牙纸，默认）/ dark（黑金夜读）/ system（跟随系统：iPhone、安卓、Windows 切深色时跟着变）。
+// 明暗主题：light（浅色，默认）/ dark（深色）/ system（跟随系统：iPhone、安卓、Windows 切深色时跟着变）。
 // 存的是选择（pref），页面上用的是算出来的明暗（getTheme）；写在 <html data-theme>。
 // index.html 里有一段内联脚本在首帧前就设好（同样认 system），避免闪一下深色。
 // WebGL 效果（书页之河、玻璃折射）在初始化时读一次主题，切换时由页面用 key 让它们重建——跟随系统时系统一变也发同一个事件。
@@ -19,7 +19,7 @@ export function getTheme(pref = getThemePref()) {
 }
 export function applyTheme(t = getTheme()) {
   document.documentElement.setAttribute('data-theme', t);
-  const bg = t === 'dark' ? '#080706' : '#f4efe6';
+  const bg = t === 'dark' ? '#090b0f' : '#f6f8fb';
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg);
   // 客户端窗口底色跟着换：拖动改大小时露出来的那一下也是对的颜色
   win.setBackground(bg);

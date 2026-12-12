@@ -1,6 +1,7 @@
 // 详情面板（BookSheet）里漫画的那一截：换源、开始 / 继续看、章节列表。
 // 搜索池把不同漫画源里的同一部合成一条（book.comics），默认用看过的那个源，没看过用第一个。
 import { useEffect, useMemo, useState } from 'react';
+import FeedbackButton from './FeedbackButton.jsx';
 import Icon from './Icon.jsx';
 import { comicDetails, chaptersOf, useComicProgress, readPath, prefetchChapter, findOtherSources } from '../comic/library.js';
 import '../styles/comic.css';
@@ -108,8 +109,11 @@ export default function ComicSheetBody({ book: given, onRead }) {
         {shelfError && <p role="alert">{shelfError}</p>}
         {!d && !error && <p className="sheet-note">正在打开章节目录…</p>}
         {looking && <p className="sheet-note">「{c.sourceName}」里没有章节，正在别的漫画源里找这一部…</p>}
-        {error && <div role="alert"><p className="sheet-note">{error}</p><button className="btn btn-ghost sm" onClick={() => setRetry(n => n + 1)}><Icon name="refresh" size={15} />重新加载章节</button></div>}
-        {!looking && d && !chapters.length && <p className="sheet-note">这部漫画在「{c.sourceName}」里没有章节（可能下架了）{book.comics.length > 1 ? '，换个源试试' : ''}。</p>}
+        {!looking && empty && <div role="alert">
+          <p className="sheet-note">{error || `「${c.sourceName}」暂时没有返回章节，${book.comics.length > 1 ? '可以重试或换个源' : '请稍后重试'}。`}</p>
+          <button className="btn btn-ghost sm" onClick={() => setRetry(n => n + 1)}><Icon name="refresh" size={15} />重新加载章节</button>
+          <FeedbackButton category="漫画源" label="反馈问题" className="btn btn-ghost sm" />
+        </div>}
         {chapters.length > 1 && groups.map(g => (
           <div key={g} className="cx-chapter-group">
             {groups.length > 1 && <h3 className="muted">{g}</h3>}

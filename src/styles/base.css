@@ -15,7 +15,7 @@ a { color: inherit; }
 img { display: block; max-width: 100%; }
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; border-radius: 10px; }
 input:focus-visible, textarea:focus-visible { outline: none; }
-::selection { background: rgba(233, 203, 139, .32); }
+::selection { background: rgba(98, 162, 249, .32); }
 
 /* 远景：一层很淡的星云 + 一层颗粒，玻璃需要有东西可以"透"
    省电：星云原来是 blur(60px) 的整屏图层一直在动——它在所有玻璃面板后面，每动一帧，每块毛玻璃都要重算，
@@ -70,7 +70,7 @@ body::after {
   isolation: isolate;
   background: linear-gradient(145deg, var(--surface-tint), color-mix(in srgb, var(--surface-tint) 30%, transparent)), var(--glass-base);
   border: 1px solid var(--line);
-  box-shadow: inset 0 1px 1px var(--surface-rim), inset 0 -1px 1px rgba(207, 197, 232, .07), 0 24px 60px -28px var(--surface-shadow);
+  box-shadow: inset 0 1px 1px var(--surface-rim), inset 0 -1px 1px rgba(200, 221, 244, .07), 0 24px 60px -28px var(--surface-shadow);
   -webkit-backdrop-filter: blur(16px) saturate(150%);
   backdrop-filter: blur(16px) saturate(150%);
 }
@@ -83,7 +83,7 @@ body::after {
   z-index: -1;
   background:
     radial-gradient(ellipse 60% 45% at var(--pointer-x, 18%) var(--pointer-y, 0%), var(--glass-hi), transparent 70%),
-    linear-gradient(170deg, rgba(255, 255, 255, .05), transparent 45%, rgba(207, 197, 232, .03));
+    linear-gradient(170deg, rgba(255, 255, 255, .05), transparent 45%, rgba(200, 221, 244, .03));
 }
 .glass::after {
   content: "";
@@ -92,7 +92,7 @@ body::after {
   border-radius: inherit;
   padding: 1px;
   pointer-events: none;
-  background: linear-gradient(145deg, var(--surface-rim), transparent 28%, rgba(233, 203, 139, .12) 60%, rgba(255, 249, 232, .22));
+  background: linear-gradient(145deg, var(--surface-rim), transparent 28%, rgba(98, 162, 249, .12) 60%, rgba(236, 243, 251, .22));
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
@@ -108,11 +108,11 @@ body::after {
   font-size: 14px; letter-spacing: .02em; white-space: nowrap; text-decoration: none;
   transition: transform var(--d-fb) var(--ease), background var(--d-state) var(--ease), border-color var(--d-state) var(--ease), opacity var(--d-state);
 }
-@media (hover: hover) { .btn:hover { background: var(--soft-2); border-color: rgba(233, 203, 139, .4); } }
+@media (hover: hover) { .btn:hover { background: var(--soft-2); border-color: rgba(98, 162, 249, .4); } }
 .btn:active { transform: scale(.97); }
 .btn:disabled { opacity: .45; cursor: default; }
-.btn-gold { border: 0; color: #1a140a; background: linear-gradient(180deg, #f3dca6, #d8b56f); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), 0 10px 30px -12px rgba(233, 203, 139, .6); font-weight: 600; }
-@media (hover: hover) { .btn-gold:hover { background: linear-gradient(180deg, #f8e6bb, #e0bf7c); } }
+.btn-gold { border: 0; color: var(--on-accent); background: var(--action-fill); box-shadow: inset 0 1px 1px #ffffff55, 0 6px 16px -8px #004ab459; font-weight: 600; }
+@media (hover: hover) { .btn-gold:hover { background: var(--action-hover); } }
 .btn-ghost { border-color: transparent; background: none; color: var(--ink2); }
 @media (hover: hover) { .btn-ghost:hover { color: var(--ink); background: var(--soft); } }
 .btn-icon { width: 42px; padding: 0; }
@@ -125,7 +125,7 @@ body::after {
   transition: color var(--d-state), border-color var(--d-state), background var(--d-state);
 }
 @media (hover: hover) { .chip:hover { color: var(--ink); border-color: var(--line2); } }
-.chip[aria-pressed="true"] { color: #1a140a; background: var(--gold); border-color: var(--gold); }
+.chip[aria-pressed="true"] { color: #0a1a2e; background: var(--gold); border-color: var(--gold); }
 
 .tag { display: inline-block; padding: 2px 9px; border-radius: var(--r-pill); border: 1px solid var(--line); font-size: 12px; color: var(--ink2); }
 
@@ -155,5 +155,5 @@ body::after {
 
 /* 滚动条 */
 ::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-thumb { background: rgba(255, 246, 225, .12); border-radius: 10px; border: 3px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb { background: rgba(230, 239, 250, .12); border-radius: 10px; border: 3px solid transparent; background-clip: content-box; }
 ::-webkit-scrollbar-track { background: transparent; }

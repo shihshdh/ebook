@@ -4,7 +4,8 @@
 import { useRef, useState } from 'react';
 import Icon from './Icon.jsx';
 import { useUIActions } from '../lib/ui.jsx';
-import { useSources, importSources, importFromUrl, setSourceEnabled, removeSource, removeSources, fatalOf, isBroken, testSources } from '../lib/legado.js';
+import { useSources, importSources, importFromUrl, setSourceEnabled, removeSource, removeSources, fatalOf, isBroken, testSources, missingTextSources, restoreTextSources } from '../lib/legado.js';
+import SourceRecovery from './SourceRecovery.jsx';
 
 const hostOf = (u) => { try { return new URL(u).host; } catch { return u; } };
 const SUBSCRIPTION = /订阅源/;
@@ -57,7 +58,7 @@ function SourceItem({ e, open, onToggle }) {
   );
 }
 
-export default function LegadoSources() {
+export default function LegadoSources({ pluginOn = true, enable }) {
   const list = useSources();
   const { toast } = useUIActions();
   const [mode, setMode] = useState('');          // '' | 'paste' | 'url'
@@ -104,10 +105,11 @@ export default function LegadoSources() {
   const reasons = Object.entries(broken.reduce((m, e) => { const r = reasonOf(e); m[r] = (m[r] || 0) + 1; return m; }, {}))
     .sort((a, b) => b[1] - a[1]).map(([r, n]) => `${r} ${n}`).join(' · ');
 
-  const startTest = async () => {
+  const waiting = broken.filter(e => e.autoOff && !e.enabled && !fatalOf(e.check).length);
+  const startTest = async (retryOnly = false) => {
     if (testing) { testing.ctl.abort(); return; }
     // 规则走得通的都测（包括上次没通过的，网站可能又好了）
-    const ids = list.filter(e => !fatalOf(e.check).length).map(e => e.id);
+    const ids = (retryOnly ? waiting : list.filter(e => !fatalOf(e.check).length)).map(e => e.id);
     if (!ids.length) return;
     const ctl = new AbortController();
     setTesting({ done: 0, total: ids.length, ctl });
@@ -129,15 +131,15 @@ export default function LegadoSources() {
     <section id="booksources" className="settings glass booksources">
       <div className="bs-head">
         <div>
-          <h2 className="serif">书源</h2>
-          <p className="muted">已内置默认书源，可直接在搜索页搜书、整本下载，也可以导入自己的 Legado 书源。内置源已通过规则检查，网站是否可用可以点「测一遍」。{list?.length ? <>共 <span className="num">{list.length}</span> 个，启用 <span className="num">{enabled}</span> 个。</> : ''}</p>
+          <h2 className="serif">文字书源</h2>
+          <p className="muted">{list && <><span className="num">{list.length}</span> 个已添加 · {pluginOn ? `${enabled} 个已启用` : '插件已关闭'}<br /></>}输入书名或作者时联网搜索。支持导入 Legado 书源。</p>
         </div>
         <div className="bs-actions">
           <button className={`btn sm ${mode === 'paste' ? 'btn-gold' : ''}`} onClick={() => setMode(m => m === 'paste' ? '' : 'paste')} aria-expanded={mode === 'paste'}><Icon name="copy" size={16} />粘贴</button>
           <button className={`btn sm ${mode === 'url' ? 'btn-gold' : ''}`} onClick={() => setMode(m => m === 'url' ? '' : 'url')} aria-expanded={mode === 'url'}><Icon name="external" size={16} />网址</button>
           <button className="btn sm" onClick={() => file.current?.click()} disabled={busy}><Icon name="upload" size={16} />文件</button>
           {testable && (
-            <button className={`btn sm ${testing ? 'btn-gold' : ''}`} onClick={startTest} title="每个书源真搜一次、打开目录、取第一章，走得通才算能用">
+            <button className={`btn sm ${testing ? 'btn-gold' : ''}`} onClick={() => startTest()} title="每个书源真搜一次、打开目录、取第一章，走得通才算能用">
               <Icon name={testing ? 'close' : 'refresh'} size={16} />{testing ? <>停止 <span className="num">{testing.done}/{testing.total}</span></> : '测一遍'}
             </button>
           )}
@@ -145,6 +147,9 @@ export default function LegadoSources() {
         </div>
       </div>
 
+      {!pluginOn && <div><button className="btn sm" onClick={enable}>启用文字书源插件</button></div>}
+      <SourceRecovery list={list} missing={missingTextSources} restore={restoreTextSources}
+        waiting={waiting.length} busy={busy || !!testing} retry={() => startTest(true)} />
       {mode && (
         <form className="bs-import" onSubmit={(e) => { e.preventDefault(); if (text.trim()) run(() => mode === 'url' ? importFromUrl(text) : importSources(text)); }}>
           {mode === 'paste'
@@ -159,7 +164,7 @@ export default function LegadoSources() {
       {errors.length > 0 && <ul className="bs-errors">{errors.slice(0, 6).map((e, i) => <li key={i}>{e}</li>)}{errors.length > 6 && <li>…还有 {errors.length - 6} 条</li>}</ul>}
 
       {list && !list.length && !mode && (
-        <p className="bs-empty muted">当前没有书源。已删除的默认源不会自动加回来；可以从阅读 App 导出书源后，在这里导入。</p>
+        <p className="bs-empty muted">还没有文字书源。可以补齐内置源，或从阅读 App 导入。</p>
       )}
 
       {usable.length > 0 && (
@@ -167,7 +172,7 @@ export default function LegadoSources() {
           <div className="bs-fold-head">
             <button className="bs-fold-toggle" onClick={() => setShowOk(v => !v)} aria-expanded={showOk}>
               <Icon name="arrow" size={15} className="bs-fold-chev" />
-              <span>能用的 <span className="num">{usable.length}</span> 个</span>
+              <span>规则通过 <span className="num">{usable.length}</span> 个</span>
               <small className="muted">启用 {usable.filter(e => e.enabled).length} 个{usable.some(e => e.test?.ok) ? ` · 测过能用 ${usable.filter(e => e.test?.ok).length} 个` : ''}</small>
             </button>
           </div>
@@ -178,8 +183,8 @@ export default function LegadoSources() {
           )}
         </div>
       )}
-      {list?.length > 0 && !usable.length && (
-        <p className="bs-empty muted">导入的书源都用不了。EBOOK 不执行书源里的脚本，带脚本的书源（多数「精选合集」里占大半）只能在阅读 App 里用。</p>
+      {list?.length > 0 && !testable && (
+        <p className="bs-empty muted">这些书源缺少可用的文字规则。带脚本的书源暂不支持。</p>
       )}
 
       {broken.length > 0 && (

@@ -30,7 +30,27 @@
 
 /* ---------- 探索页「漫画」标签：世界和书墙沿用轻小说的（WorldSwitch.css、MasonryWall.css） ---------- */
 .explore-kind { margin-right: 4px; }
-.cx-count { margin: 0; }
+.cx-sources, .cx-retry {
+  display: inline-flex; align-items: center; gap: 6px; font: 500 13px var(--sans); text-decoration: none;
+  color: var(--accent); background: transparent; border: none; border-radius: var(--r-pill); cursor: pointer;
+  transition: background-color var(--d-state) var(--ease), transform var(--d-fb) var(--ease);
+}
+.cx-sources { padding: 0 12px; min-height: 38px; background: var(--soft); box-shadow: inset 0 0 0 1px var(--line); }
+.cx-sources .num { color: var(--ink); }
+.cx-count, .cx-more { display: flex; gap: 4px 12px; flex-wrap: wrap; align-items: center; color: var(--muted-ink); }
+.cx-count { justify-content: space-between; min-height: 26px; }
+.cx-retry { min-height: 32px; padding: 0 6px; }
+.cx-retry:disabled { cursor: wait; color: var(--muted-ink); }
+.cx-more { justify-content: center; min-height: 44px; margin-top: 16px; font-size: 13px; }
+@media (hover: hover) {
+  .cx-sources:hover, .cx-retry:enabled:hover { background: var(--soft-2); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cx-sources:active, .cx-retry:enabled:active { transform: scale(.97); }
+}
+@media (pointer: coarse) {
+  .cx-sources, .cx-retry { min-height: 44px; }
+}
 .cx-recent { margin: 2px 0 28px; }
 .cx-recent h2 { margin: 0 0 12px; font-size: 18px; }
 .cx-recent ol { list-style: none; margin: 0; padding: 0 0 6px; display: grid; grid-auto-flow: column; grid-auto-columns: 112px; gap: 14px; overflow-x: auto; scrollbar-width: thin; }
@@ -70,26 +90,26 @@
 .ui-mobile .cx-chapter-list button { height: 44px; font-size: 15px; }
 
 /* ---------- 漫画阅读器：不管外观设定，一律暗底 ---------- */
-.comic-reader { position: fixed; inset: 0; z-index: 30; background: #0d0c0b; color: #e9e3d6; }
+.comic-reader { position: fixed; inset: 0; z-index: 30; background: #0b0c0d; color: #d8dfe7; }
 .cr-scroll { position: absolute; inset: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
 .mode-page .cr-scroll { overflow: hidden; }
 .cr-page { display: flex; align-items: center; justify-content: center; width: min(100%, 880px); min-height: min(142vw, 1250px); margin: 0 auto; }
 .cr-page.is-loaded, .cr-page.has-ratio { min-height: 0; }
 .cr-page img { display: block; width: 100%; height: auto; user-select: none; -webkit-user-drag: none; }
-.cr-ph { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; min-height: inherit; font-size: 15px; color: rgba(233, 227, 214, .3); }
+.cr-ph { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; min-height: inherit; font-size: 15px; color: rgba(216, 223, 231, .3); }
 .cr-ph.is-error { min-height: 160px; margin: 12px; padding: 20px; border: 1px dashed rgba(255, 255, 255, .2); border-radius: 12px; background: none; color: #ff8f80; font: 13px var(--sans); cursor: pointer; }
 .cr-stage { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; }
 .cr-stage img { max-width: 100%; max-height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; animation: cr-fade .25s; }
 @keyframes cr-fade { from { opacity: 0; } }
 .cr-end { display: flex; flex-direction: column; align-items: center; gap: 14px; width: min(100%, 880px); margin: 0 auto; padding: 56px 20px 140px; text-align: center; }
 .cr-end p { margin: 0; }
-.cr-message { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; color: rgba(233, 227, 214, .75); }
+.cr-message { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; color: rgba(216, 223, 231, .75); }
 .cr-message p { margin: 0; max-width: 480px; line-height: 1.8; }
-.cr-message-actions { display: flex; gap: 8px; }
+.cr-message-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 
 .cr-top, .cr-bottom {
   position: absolute; left: 0; right: 0; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 10px 16px;
-  background: rgba(13, 12, 11, .84); backdrop-filter: blur(18px) saturate(1.2); -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  background: rgba(11, 12, 13, .84); backdrop-filter: blur(18px) saturate(1.2); -webkit-backdrop-filter: blur(18px) saturate(1.2);
   transition: transform .35s var(--ease), opacity .35s;
 }
 .cr-top { top: 0; padding-top: calc(10px + var(--safe-t, 0px)); border-bottom: 1px solid rgba(255, 255, 255, .08); }
@@ -100,15 +120,15 @@
 .cr-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .cr-title strong, .cr-title small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cr-title strong { font-size: 15px; }
-.cr-title small { font-size: 12px; color: rgba(233, 227, 214, .6); }
+.cr-title small { font-size: 12px; color: rgba(216, 223, 231, .6); }
 .cr-modes { flex: none; }
-.cr-progress { flex: 1; display: flex; align-items: center; gap: 12px; min-width: 0; font-size: 13px; color: rgba(233, 227, 214, .7); }
-.cr-progress input { flex: 1; min-width: 0; accent-color: #e2b45c; }
-.comic-reader :is(.btn, .chip) { color: #e9e3d6; border-color: rgba(255, 255, 255, .14); background: rgba(255, 255, 255, .06); }
+.cr-progress { flex: 1; display: flex; align-items: center; gap: 12px; min-width: 0; font-size: 13px; color: rgba(216, 223, 231, .7); }
+.cr-progress input { flex: 1; min-width: 0; accent-color: #68a8ff; }
+.comic-reader :is(.btn, .chip) { color: #d8dfe7; border-color: rgba(255, 255, 255, .14); background: rgba(255, 255, 255, .06); }
 .comic-reader .btn-ghost { background: none; border-color: transparent; }
 .comic-reader .btn:disabled { opacity: .35; }
-.comic-reader .chip[aria-pressed="true"] { background: #e2b45c; border-color: #e2b45c; color: #1a1408; }
-.comic-reader .btn-gold { background: #e2b45c; border-color: #e2b45c; color: #1a1408; }
+.comic-reader .chip[aria-pressed="true"] { background: #68a8ff; border-color: #68a8ff; color: #0a1a2e; }
+.comic-reader .btn-gold { background: #68a8ff; border-color: #68a8ff; color: #0a1a2e; }
 @media (max-width: 560px) {
   .cr-modes .chip { padding: 0 10px; }
   .cr-bottom .btn { padding: 0 8px; }

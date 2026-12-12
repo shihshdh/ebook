@@ -1,5 +1,5 @@
 import { Suspense, memo, startTransition, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { acctKey } from '../lib/accounts.js';
 import Cover from '../components/Cover.jsx';
 import Icon from '../components/Icon.jsx';
@@ -9,17 +9,24 @@ import { pressBook, warmIdle } from '../lib/glyph-warm.js';
 import { atMost, loadSerif } from '../lib/fonts.js';
 import { lazyOptional } from '../lib/optional.jsx';
 import { useTheme } from '../lib/theme.js';
-import { useSources, searchSources, useUsableSourceCount } from '../lib/legado.js';
+import { GlassSegments, SearchSurface } from '../components/GlassControls.jsx';
+import { useSources, searchSources } from '../lib/legado.js';
+import { usePageActive } from '../lib/pageActive.js';
 import { pool } from '../lib/pool.js';
 import { enabledPlugins, pluginById } from '../plugins/registry.js';
 import { comicSupported, useComicSources } from '../comic/sources.js';
 import { comicBook } from '../comic/book.js';
+import '../styles/search.css';
 
-// ④ Prism 玻璃折射（ASTRA 负责）；文件没到位时退回静态标题
+const SEARCH_TITLE = ['搜索'];
+const KINDS = [['all', '全部'], ['text', '文字'], ['comic', '漫画']];
+const EMPTY = [];
+
+// ④ Prism 玻璃折射；文件没到位时退回静态标题
 function PrismFallback({ title, lead, children }) {
   return (
     <section className="prism-fallback">
-      <h1 className="serif">{title.map((l, i) => <span key={i}>{l}<br /></span>)}</h1>
+      <h1 className="serif">{title.map((l, i) => <span key={i}>{l}{i < title.length - 1 && <br />}</span>)}</h1>
       {lead && <p className="muted">{lead}</p>}
       <div className="prism-overlay">{children}</div>
     </section>
@@ -28,7 +35,7 @@ function PrismFallback({ title, lead, children }) {
 const PrismGlass = lazyOptional(import.meta.glob('../effects/PrismGlass.jsx'), PrismFallback);
 
 const fromLine = (b) => {
-  const s = b.poolSources || [];
+  const s = b.poolSources || [pluginById[b.source]?.short || '书目'];
   return s.length > 1 ? `${s[0]} 等 ${s.length} 个来源` : s[0] ? `来自 ${s[0]}` : '';
 };
 // 结果分帧挂。以前一个词的结果一次挂 30 行：行是 content-visibility: auto，但离屏幕 1.5 屏以内的照样当帧全排——
@@ -78,7 +85,10 @@ const ResultRow = memo(function ResultRow({ b, i, onOpen }) {
       </button>
     </li>
   );
-}, (a, z) => a.i === z.i && a.onOpen === z.onOpen && a.b.id === z.b.id && a.b.downloads.length === z.b.downloads.length && a.b.comics?.length === z.b.comics?.length);
+}, (a, z) => a.i === z.i && a.onOpen === z.onOpen && a.b.id === z.b.id
+  && a.b.downloads.length === z.b.downloads.length && a.b.comics?.length === z.b.comics?.length
+  && a.b.downloads.every((d, i) => d.shelfKey === z.b.downloads[i].shelfKey)
+  && (!a.b.comics || a.b.comics.every((c, i) => c.sourceId === z.b.comics[i].sourceId && c.comicId === z.b.comics[i].comicId)));
 
 // 结果行里所有书共用的字：标签、出版社和状态、来源那一行。空闲时按结果行的样式先排一遍（lib/glyph-warm.js 的 warmIdle）——
 // 打出第一个字那帧，看得见的几行里约四成的字就是它们（字形第一次以某个字重 × 字号出现要现算）。书名、作者每本不一样，排不过来。
@@ -169,34 +179,150 @@ const ResultList = memo(function ResultList({ books, term, limit, onOpen, onMore
 const HISTORY = acctKey('librarium.search');   // 搜索记录跟着账户走
 const readHistory = () => { try { return JSON.parse(localStorage.getItem(HISTORY) || '[]'); } catch { return []; } };
 
+// 两组源独立启动和取消。源列表可能在关键词输入后才加载完成，不能用一个“已搜过”标记跳过另一组。
+// 每组只有启用的源变化时才重查。后台页保留已有结果，回到搜索页再启动新查询。
+function useRemoteGroup(term, sources, comic, immediate, active) {
+  const [count, signature] = useMemo(() => {
+    const enabled = sources.filter(s => s.enabled);
+    return [enabled.length, JSON.stringify(enabled.map(s => [s.id, s.version, s.updatedAt]))];
+  }, [sources]);
+  const key = term && count ? signature + term : '';
+  const [state, setState] = useState(null);
+  const work = useRef(null);
+  const current = key && state?.key === key ? state : null;
+  useEffect(() => {
+    setState(null);
+    return () => { work.current?.ctl.abort(); work.current = null; };
+  }, [key]);
+
+  const run = async (previous) => {
+    if (!key || !active || work.current?.busy || (work.current && !previous)) return;
+    const ctl = new AbortController();
+    const job = { ctl, busy: true };
+    work.current = job;
+    const cursors = previous?.cursors;
+    const page = { done: 0, total: cursors?.size ?? count, errors: [], running: true };
+    let next = previous ? { ...previous, page } : { key, items: EMPTY, cursors: new Map(), first: page };
+    const field = previous ? 'page' : 'first';
+    setState(next);
+    // 结果分批发布，叠加后续漫画页时保留首查计数。没有新条目的回调沿用 items，避免反复重排书目。
+    let timer = 0;
+    const publish = () => {
+      if (timer) return;
+      timer = setTimeout(() => {
+        timer = 0;
+        if (!ctl.signal.aborted) startTransition(() => setState(next));
+      }, 250);
+    };
+    const onResult = ({ entry, items = [], source, comics = [], cursor, error }) => {
+      if (ctl.signal.aborted) return;
+      const batch = comic
+        ? comics.map(c => comicBook({ sourceId: source.id, sourceName: source.name, comic: c }))
+        : items.map(item => ({ entry, item }));
+      const errors = next[field].errors;
+      const progress = { ...next[field], done: next[field].done + 1,
+        errors: error ? [...errors, { name: comic ? source.name : entry.source.bookSourceName, error }] : errors };
+      next = { ...next, [field]: progress, items: batch.length ? next.items.concat(batch) : next.items };
+      if (comic && !error) {
+        next.cursors = new Map(next.cursors);
+        if (cursor) next.cursors.set(source.id, cursor);
+        else next.cursors.delete(source.id);
+      }
+      publish();
+    };
+    try {
+      if (comic) {
+        const { searchComics } = await import('../comic/library.js');
+        if (!ctl.signal.aborted) await searchComics(term, { signal: ctl.signal, onResult, cursors });
+      } else await searchSources(term, { signal: ctl.signal, onResult });
+    } catch (error) {
+      const status = next[field];
+      next = { ...next, [field]: { ...status, errors: [...status.errors, { name: comic ? '漫画源' : '文字源', error: error?.message || '加载失败' }] } };
+    } finally {
+      job.busy = false;
+      clearTimeout(timer);
+      if (!ctl.signal.aborted) setState({ ...next, [field]: { ...next[field], running: false } });
+    }
+  };
+  useEffect(() => {
+    if (!active || !key || work.current) return;
+    if (immediate) { run(); return; }
+    const timer = setTimeout(() => run(), 900);
+    return () => clearTimeout(timer);
+  }, [key, immediate, active]);
+  return { count, items: current?.items ?? EMPTY, first: current?.first, page: current?.page,
+    more: current?.cursors.size && !current.first.running ? () => run(current) : null };
+}
+
+function Failures({ errors, label = '搜索' }) {
+  if (!errors.length) return null;
+  return <details className="remote-errors">
+    <summary>{label}失败 · {errors.length}</summary>
+    <ul>{errors.map(({ name, error }, i) => <li key={i}>{name} · {error}</li>)}</ul>
+  </details>;
+}
+
+function SourceLink({ comic, list, count }) {
+  const label = comic ? '漫画源' : '文字源';
+  const detail = list ? `启用 ${count} 个，共 ${list.length} 个` : '正在加载';
+  return <Link to={comic ? '/plugins#comicsources' : '/plugins#booksources'}
+    title={detail} aria-label={`管理${label}，${detail}`}>
+    {label} {list ? `${count}/${list.length}` : '…'}<Icon name="arrow" size={13} />
+  </Link>;
+}
+
 export default function Search() {
   const lib = useLibrary();
-  const usableSources = useUsableSourceCount();
+  const visible = usePageActive();
   const { openBook } = useUIActions();
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState(params.get('q') || '');
   const [history, setHistory] = useState(readHistory);
+  const [allTags, setAllTags] = useState(false);
   const input = useRef(null);
   const [theme] = useTheme();
 
-  useEffect(() => { const t = setTimeout(() => input.current?.focus({ preventScroll: true }), 400); return () => clearTimeout(t); }, []);
-  // 地址栏双向同步：输入写进地址（可分享、返回能回到结果）；地址被外部改了（后退、别处链接）就读回输入框
-  const urlQ = params.get('q') || '';
-  const written = useRef(urlQ);
   useEffect(() => {
-    if (urlQ !== written.current) { written.current = urlQ; setQ(urlQ); }
-  }, [urlQ]);
-  useEffect(() => {
-    if (q === written.current) return;
-    const t = setTimeout(() => { written.current = q; setParams(q ? { q } : {}, { replace: true }); }, 250);
+    if (!visible) return;
+    const t = setTimeout(() => input.current?.focus({ preventScroll: true }), 400);
     return () => clearTimeout(t);
-  }, [q]);
+  }, [visible]);
+  // 标签入口按完整标签匹配。独立的地址参数让返回、分享时保留筛选，手动编辑则回到普通关键词搜索。
+  const urlQ = params.get('q') || '';
+  const urlTag = params.get('tag') === '1' && !!urlQ;
+  const [byTag, setByTag] = useState(urlTag);
+  const [kind, setKind] = useState('all');
+  const [submitted, setSubmitted] = useState('');
+  const written = useRef({ q: urlQ, tag: urlTag });
+  const changeQuery = (value, tag = false) => {
+    setQ(value);
+    setByTag(tag);
+    setSubmitted('');
+    if (!value.trim() || tag) setKind('all');
+  };
+  useEffect(() => {
+    if (urlQ !== written.current.q || urlTag !== written.current.tag) {
+      written.current = { q: urlQ, tag: urlTag };
+      changeQuery(urlQ, urlTag);
+    }
+  }, [urlQ, urlTag]);
+  useEffect(() => {
+    if (!visible || q === written.current.q && byTag === written.current.tag) return;
+    const t = setTimeout(() => {
+      written.current = { q, tag: byTag };
+      setParams(byTag ? { q, tag: '1' } : q ? { q } : {}, { replace: true });
+    }, 250);
+    return () => clearTimeout(t);
+  }, [q, byTag, visible]);
 
-  useEffect(() => prepareSearch(lib.books), [lib.books]);   // 每本书的折叠写法趁空闲先算好，第一次搜索不用现算
+  useEffect(() => prepareSearch(lib.books), [lib.books]);
   useEffect(() => { if (lib.books.length) warmRowWords(lib); }, [lib.books]);
-  // 输入框跟手，结果列表用延后的词在后台分片渲染：敲字那一帧不再等搜索 + 渲染上百行
-  const dq = useDeferredValue(q);
-  const results = useMemo(() => dq.trim() ? searchBooks(lib.books, dq.trim()).slice(0, 120) : [], [lib.books, dq]);
+  const term = q.trim();
+  const dq = useDeferredValue(term);
+  const results = useMemo(() => {
+    if (!dq) return EMPTY;
+    return byTag ? searchBooks(lib.books, '', { tags: [dq] }) : searchBooks(lib.books, dq);
+  }, [lib.books, dq, byTag]);
   const historyNow = useRef(history); historyNow.current = history;
   const remember = (term) => {
     const next = [term, ...historyNow.current.filter(h => h !== term)].slice(0, 10);
@@ -206,120 +332,145 @@ export default function Search() {
   const qNow = useRef(q); qNow.current = q;
   const open = useCallback((b, el) => { const term = qNow.current.trim(); if (term) remember(term); openBook(b, el); }, [openBook]);   // 不变的函数，结果列表才 memo 得住
 
-  // ---------- 书源（Legado）：按关键词去各书源现搜，和书目里的书放进同一个结果列表 ----------
-  // 不跟着每次按键去请求别人的网站：停顿一下（两个字以上）再搜，或者按回车
+  // 插件总开关与单个源分开存。切换总开关会刷新书库，sources 数组本身可能仍是同一份。
   const sources = useSources();
-  const active = useMemo(() => enabledPlugins().some(p => p.id === 'legado') ? (sources || []).filter(e => e.enabled) : [], [sources]);
-  // 漫画源（Venera）：和书源一起现搜，结果并进同一个搜索池（漫画和小说不合并，见 lib/pool.js）
   const comicList = useComicSources();
-  const comicActive = useMemo(() => (comicSupported ? (comicList || []).filter(e => e.enabled) : []), [comicList]);
-  const remoteCount = active.length + comicActive.length;
-  const [remote, setRemote] = useState(null);   // { q, items: [{entry, item}], comics: [Book], done, total, errors, running }
-  const remoteRun = useRef(null), remoteQ = useRef('');   // remoteQ：正在搜 / 已经搜过的词，自动搜索的定时器靠它避免重复发请求
-  const runRemote = async (raw) => {
-    const term = raw.trim();
-    if (!term || !remoteCount) return;
-    remoteQ.current = term;
-    remoteRun.current?.abort();
-    const ctl = new AbortController();
-    remoteRun.current = ctl;
-    let st = { q: term, items: [], comics: [], done: 0, total: remoteCount, errors: [], running: true };
-    setRemote(st);
-    // 两百多个书源、十个漫画源陆续回来：每回来一个就重算一遍搜索池、重排列表，结果一多每次几十毫秒，二十来秒里两百多次，
-    // 手机上滑结果、打字都卡。攒着，最多 250ms 合并一次，放进 transition（打字、滑动优先）
-    let timer = 0;
-    const push = () => {
-      if (timer) return;
-      timer = setTimeout(() => { timer = 0; if (!ctl.signal.aborted) startTransition(() => setRemote(st)); }, 250);
-    };
-    await Promise.all([
-      active.length && searchSources(term, {
-        signal: ctl.signal,
-        onResult: ({ entry, items, error }) => {
-          st = { ...st, done: st.done + 1, items: [...st.items, ...items.map(item => ({ entry, item }))], errors: error ? [...st.errors, { name: entry.source.bookSourceName, error }] : st.errors };
-          push();
-        },
-      }),
-      comicActive.length && import('../comic/library.js').then(m => m.searchComics(term, {
-        signal: ctl.signal,
-        onResult: ({ source, comics, error }) => {
-          const books = comics.map(comic => comicBook({ sourceId: source.id, sourceName: source.name, comic }));
-          st = { ...st, done: st.done + 1, comics: [...st.comics, ...books], errors: error ? [...st.errors, { name: source.name, error }] : st.errors };
-          push();
-        },
-      })).catch(() => {}),
-    ]);
-    clearTimeout(timer);
-    if (!ctl.signal.aborted) setRemote({ ...st, running: false });
-  };
-  useEffect(() => { if (remote && remote.q !== q.trim()) { remoteRun.current?.abort(); remoteQ.current = ''; setRemote(null); } }, [q]);
-  useEffect(() => () => remoteRun.current?.abort(), []);
-  useEffect(() => {
-    const term = q.trim();
-    if ([...term].length < 2 || !remoteCount || remoteQ.current === term) return;
-    const t = setTimeout(() => { if (remoteQ.current !== term) runRemote(term); }, 900);
-    return () => clearTimeout(t);
-  }, [q, remoteCount]);
-  // 搜索池：书目和书源不分开，同一本书合成一条（lib/pool.js）
-  const byParam = params.get('by') || '';
+  const textOn = enabledPlugins().some(p => p.id === 'legado');
+  const immediate = !!term && submitted === term;
+  const remoteTerm = !byTag && (immediate || [...term].length >= 2) ? term : '';
+  const text = useRemoteGroup(remoteTerm, textOn && sources ? sources : EMPTY, false, immediate, visible);
+  const manga = useRemoteGroup(remoteTerm, comicSupported && comicList ? comicList : EMPTY, true, immediate, visible);
+  const loading = (textOn && !sources) || (comicSupported && !comicList);
+  // 筛选不发请求。切到漫画时按漫画源计算进度和失败数，不必等文字源也结束。
+  const groups = kind === 'all' ? [text, manga] : [kind === 'comic' ? manga : text];
+  const total = groups.reduce((n, g) => n + g.count, 0);
+  const done = groups.reduce((n, g) => n + (g.first?.done || 0), 0);
+  const errors = groups.flatMap(g => g.first?.errors || EMPTY);
+  const waiting = kind === 'all' ? loading : kind === 'comic' ? !comicList : textOn && !sources;
+  const pending = !!remoteTerm && (waiting || groups.some(g => g.count && (!g.first || g.first.running)));
+
+  const by = dq === urlQ ? params.get('by') || '' : '';
   const pooled = useMemo(() => {
-    const term = dq.trim();
-    // 首页推荐点进来的带着作者（?by=），只对那个书名有效
-    const by = term === urlQ ? byParam : '';
-    return term ? pool(results, remote?.q === term ? remote.items : [], term, (b) => pluginById[b.source]?.short || '书目', by, remote?.q === term ? remote.comics : []) : [];
-  }, [results, remote, dq, urlQ, byParam]);   // 不看整个 params：搜索框同步到地址栏时它会换，这里不用跟着重算
-  // 结果分批挂：先 30 条，滚到附近再补 30 条（一次铺上百行，排版那一帧要几十毫秒）；每批里再分帧挂（见 ResultList）
+    if (!dq) return EMPTY;
+    // 纯本地命中沿用书库已有的排序；尚未收到远程结果时，大标签也不必复制整份书目再排序。
+    if (!text.items.length && !manga.items.length && !by) return results;
+    return pool(results, text.items, dq, b => pluginById[b.source]?.short || '书目', by, manga.items);
+  }, [results, text.items, manga.items, dq, by]);
+  const countComic = useMemo(() => manga.items.length ? pooled.filter(b => b.source === 'comic').length : 0, [pooled, manga.items]);
+  const filtered = useMemo(() => kind === 'all' ? pooled : pooled.filter(b => (b.source === 'comic') === (kind === 'comic')), [pooled, kind]);
+  // 只限制一次挂载的结果行数。切筛选和切关键词一样，都从前 30 条开始分帧挂。
+  const listKey = JSON.stringify([kind, dq, byTag]);
   const [limit, setLimit] = useState(30);
-  useEffect(() => { setLimit(30); }, [dq]);
+  useEffect(() => { setLimit(30); }, [listKey]);
   const loadMore = useCallback(() => setLimit(n => n + 30), []);
+  const searchLead = <span className="search-sources num">
+    <span>书目 {lib.books.length.toLocaleString()}</span>
+    <SourceLink list={sources} count={text.count} />
+    {comicSupported && <SourceLink comic list={comicList} count={manga.count} />}
+  </span>;
+
   const box = (
-    <form className="search-box glass" onSubmit={(e) => { e.preventDefault(); if (remoteQ.current !== q.trim()) runRemote(q); else if (pooled[0]) open(pooled[0]); }} role="search">
+    <form
+      className="search-box glass" data-glass-host=""
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!term) return;
+        if (byTag) { setByTag(false); setSubmitted(term); return; }
+        if (waiting || (total && (!remoteTerm || done === 0))) setSubmitted(term);
+        else if (dq === term && filtered[0]) open(filtered[0]);
+      }}
+      onClick={(e) => { if (!e.target.closest('button')) input.current?.focus(); }}
+      role="search"
+    >
+      <SearchSurface />
       <Icon name="search" size={20} />
-      <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} placeholder="书名、别名、作者，或 wenku8 编号"
-        aria-label="搜索" enterKeyHint="search" autoComplete="off" spellCheck="false" />
-      {q && <button type="button" className="btn btn-ghost btn-icon" onClick={() => { setQ(''); input.current?.focus(); }} aria-label="清空"><Icon name="close" size={18} /></button>}
+      <input
+        ref={input}
+        value={q}
+        onChange={(e) => changeQuery(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && q) {
+            e.preventDefault();
+            changeQuery('');
+          }
+        }}
+        placeholder="书名、作者、别名或编号"
+        aria-label="搜索"
+        enterKeyHint="search"
+        autoComplete="off"
+        spellCheck="false"
+      />
+      {q && (
+        <button
+          type="button"
+          className="btn btn-ghost btn-icon"
+          onClick={() => { changeQuery(''); input.current?.focus(); }}
+          aria-label="清空"
+        >
+          <Icon name="close" size={18} />
+        </button>
+      )}
     </form>
   );
 
   return (
     <div className="page search-page">
-      <Suspense fallback={<PrismFallback title={['找一本', '今晚的书。']}>{box}</PrismFallback>}>
-        <PrismGlass key={theme} title={['找一本', '今晚的书。']} lead={lib.books.length ? `在 ${lib.books.length.toLocaleString()} 本书${usableSources ? `、${usableSources} 个书源` : ''}${comicActive.length ? `和 ${comicActive.length} 个漫画源` : ''}里检索书名、别名和作者` : ''} height={q ? 'min(46vh, 420px)' : undefined}>
+      <Suspense fallback={<PrismFallback title={SEARCH_TITLE} lead={searchLead}>{box}</PrismFallback>}>
+        <PrismGlass
+          key={theme}
+          title={SEARCH_TITLE}
+          lead={searchLead}
+          caption=""
+          height={q ? 'clamp(300px, 40vh, 360px)' : 'clamp(320px, 46vh, 430px)'}
+        >
           {box}
         </PrismGlass>
       </Suspense>
 
-      {!q && (
+      {!term && (
         <div className="search-idle">
           {history.length > 0 && (
             <section>
               <div className="section-head"><h3>最近搜过</h3><button className="btn btn-ghost sm" onClick={() => { setHistory([]); try { localStorage.removeItem(HISTORY); } catch {} }}>清空</button></div>
-              <div className="chips-wrap">{history.map(h => <button key={h} className="chip" onClick={() => setQ(h)}>{h}</button>)}</div>
+              <div className="chips-wrap">{history.map(h => <button key={h} className="chip" onClick={() => changeQuery(h)}>{h}</button>)}</div>
             </section>
           )}
           <section>
-            <div className="section-head"><h3>按标签找</h3></div>
-            <div className="chips-wrap">{lib.tags.slice(0, 28).map(([t, c]) => <button key={t} className="chip" onClick={() => setQ(t)}>{t}<span className="chip-count num">{c}</span></button>)}</div>
+            <div className="section-head">
+              <h3>按标签找</h3>
+              {lib.tags.length > 28 && <button className="btn btn-ghost sm" aria-expanded={allTags} onClick={() => setAllTags(!allTags)}>
+                {allTags ? '收起' : `全部 ${lib.tags.length} 个`}
+              </button>}
+            </div>
+            <div className="chips-wrap">{(allTags ? lib.tags : lib.tags.slice(0, 28)).map(([t, c]) => <button key={t} className="chip" onClick={() => changeQuery(t, true)}>{t}<span className="chip-count num">{c}</span></button>)}</div>
           </section>
         </div>
       )}
 
-      {q && (
+      {term && (
         <section className="results">
-          <p className="muted results-count" role="status">
-            {pooled.length
-              ? <>找到 <span className="num">{pooled.length}</span> 本{remote?.comics?.length > 0 && <>，其中漫画 <span className="num">{pooled.filter(b => b.source === 'comic').length}</span> 部</>}</>
-              : remote?.running || (!remote && remoteCount > 0 && [...q.trim()].length >= 2) ? '正在搜…' : '没找到。换个写法，或者试试作者名。'}
-            {remote && <> · {remote.running ? `正在搜 ${remote.done} / ${remote.total} 个源` : `搜了 ${remote.total} 个源`}</>}
-            {!remote && remoteCount > 0 && [...q.trim()].length < 2 && <> · <button className="btn btn-ghost sm" onClick={() => runRemote(q)}>也在 {remoteCount} 个源里搜</button></>}
-          </p>
-          <ResultList books={pooled} term={dq.trim()} limit={limit} onOpen={open} onMore={loadMore} />
-          {remote?.errors.length > 0 && (
-            <details className="remote-errors">
-              <summary className="muted">{remote.errors.length} 个源没搜成</summary>
-              <ul>{remote.errors.map((e, i) => <li key={i}>{e.name}：{e.error}</li>)}</ul>
-            </details>
-          )}
+          <div className="search-result-tools">
+            {!byTag && comicSupported && <GlassSegments className="search-segments" label="筛选结果" options={KINDS} value={kind} choose={setKind} />}
+            <p className="muted results-count num" role="status">
+              {byTag ? <>标签 · {filtered.length} 本</> : <>
+                {filtered.length ? kind === 'comic' ? `漫画 ${filtered.length} 部` : <>
+                  找到 {filtered.length} 本{kind === 'all' && countComic > 0 && ` · 漫画 ${countComic} 部`}
+                </> : pending ? '正在搜索…' : kind === 'comic' && !manga.count ? '没有启用漫画源' : '暂无匹配结果'}
+                {remoteTerm && total > 0 && <> · {pending ? '搜索中' : '已搜索'} {done}/{total} 个源</>}
+              </>}
+            </p>
+            {byTag
+              ? <button className="btn btn-ghost sm" onClick={() => { setByTag(false); setSubmitted(term); }}>按关键词搜索</button>
+              : !remoteTerm && total > 0 && <button className="btn btn-ghost sm" onClick={() => setSubmitted(term)}>也在 {text.count + manga.count} 个源里搜</button>}
+          </div>
+          <Failures errors={errors} />
+          <ResultList books={filtered} term={listKey} limit={limit} onOpen={open} onMore={loadMore} />
+          {kind !== 'text' && (manga.more || manga.page?.errors.length > 0) && <div className="search-next">
+            <button type="button" className="btn" disabled={manga.page?.running || !manga.more} onClick={manga.more}>
+              {manga.page?.running ? `加载漫画 ${manga.page.done}/${manga.page.total}` : '加载更多漫画'}
+            </button>
+            <Failures label="漫画翻页" errors={manga.page?.errors || EMPTY} />
+          </div>}
         </section>
       )}
     </div>

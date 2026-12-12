@@ -43,7 +43,7 @@ export function usePixelGlitch(tileRef, canvasRef) {
           } else {
             ctx.imageSmoothingEnabled = true;
             ctx.drawImage(im, ...source(im, b.x - b.shift, b.y, b.w, b.h), b.x, b.y, b.w, b.h);
-            ctx.globalCompositeOperation = 'screen'; ctx.fillStyle = 'rgba(233,203,139,.18)';
+            ctx.globalCompositeOperation = 'screen'; ctx.fillStyle = 'rgba(98,162,249,.18)';
             ctx.fillRect(b.x + 3, b.y, b.w, b.h); ctx.globalCompositeOperation = 'source-over';
           }
         } catch { /* SVG 封面在个别浏览器里画不进 canvas，跳过这一块 */ }

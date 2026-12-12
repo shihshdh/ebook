@@ -1,11 +1,13 @@
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { comicSupported } from '../comic/sources.js';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import CatalogNotice from '../components/CatalogNotice.jsx';
+import { usePageActive } from '../lib/pageActive.js';
 import WorldSwitch from '../effects/WorldSwitch.jsx';
 import MasonryWall, { PAGE_SLOTS, firstPageText } from '../effects/MasonryWall.jsx';
 import { atMost, loadSerif } from '../lib/fonts.js';
 import { warmIdle } from '../lib/glyph-warm.js';
-import { artRank, classicScore, worldScore, searchBooks, useLibrary, WORLDS, isLightNovel } from '../lib/library.js';
+import { artRank, classicScore, worldScore, searchBooks, useLibrary, WORLDS } from '../lib/library.js';
 import { useUIActions } from '../lib/ui.jsx';
 import { acctKey } from '../lib/accounts.js';
 
@@ -61,17 +63,29 @@ export default function Explore() {
   const active = WORLDS.find(w => w.id === world)?.id || null;
   const [status, setStatus] = useState('');
   const [params] = useSearchParams();
+  const visible = usePageActive();
+  const [expanded, setExpanded] = useState(false);
   const [onlyIll, setOnlyIll] = useState(() => params.get('art') === '1');
-  const [extra, setExtra] = useState([]);
+  const [extra, setExtra] = useState(() => params.get('kind') === 'public' ? ['公版'] : []);
   const [sort, setSort] = useState('classic');
   // 轻小说 / 漫画：记住上次看的是哪个（跟账户走）；地址里带 ?kind=comic 的（阅读器退回来）直接进漫画
   const [kind, setKindState] = useState(() => {
     if (!comicSupported) return 'novel';
     if (params.get('kind') === 'comic') return 'comic';
+    if (params.has('kind') || params.has('art')) return 'novel';
     try { return localStorage.getItem(KIND_KEY) === 'comic' ? 'comic' : 'novel'; } catch { return 'novel'; }
   });
   const setKind = (k) => { setKindState(k); try { localStorage.setItem(KIND_KEY, k); } catch {} };
   const comic = kind === 'comic';
+  // 探索页会被提前挂载。点首页的目录快捷入口时也要重新应用条件，避免沿用上次的筛选。
+  useEffect(() => {
+    if (!visible || (!params.has('kind') && !params.has('art'))) return;
+    setKindState(comicSupported && params.get('kind') === 'comic' ? 'comic' : 'novel');
+    setExtra(params.get('kind') === 'public' ? ['公版'] : []);
+    setStatus('');
+    setOnlyIll(params.get('art') === '1');
+    setExpanded(false);
+  }, [visible, params]);
   // 看过的那一半留着，切换只是显示 / 隐藏（hidden = display: none，不排版不绘制）：以前切一下就把另一半整个卸掉，
   // 切回来从头挂载、排版，手机上每切一次卡 0.2 秒
   const [seen, setSeen] = useState(() => ({ novel: !comic, comic }));
@@ -107,11 +121,16 @@ export default function Explore() {
     return list;
   }, [lib.books, f]);
   const flip = useMemo(() => lib.books.filter(b => b.illustrated).slice(0, 12), [lib.books]);
-  const topTags = lib.tags.filter(([t]) => t !== worldTag).slice(0, 14);
+  const tags = lib.tags.filter(([t]) => t !== worldTag);
+  const topTags = expanded ? tags : tags.filter(([t], i) => i < 14 || extra.includes(t));
 
   const toggleTag = (t) => setExtra(x => x.includes(t) ? x.filter(y => y !== t) : [...x, t]);
 
   const pickWorld = (id) => navigate(id ? `/explore/${id}` : '/explore', { replace: true });
+  const reset = () => {
+    setStatus(''); setOnlyIll(false); setExtra([]); setExpanded(false);
+    if (active || params.has('kind') || params.has('art')) pickWorld(null);
+  };
   // 「轻小说 / 漫画」小标签：漫画和轻小说同一套界面（世界 + 书墙），整块交给 ComicExplore
   const kindTabs = comicSupported && (
     <div className="seg explore-kind" role="radiogroup" aria-label="看什么">
@@ -125,13 +144,14 @@ export default function Explore() {
       <Suspense fallback={null}><ComicExplore active={active} onChange={pickWorld} tabs={kindTabs} shown={comic} /></Suspense>
     </div>
   );
-  if (!seen.novel && !(!comic)) return comicPane;
+  if (!seen.novel && comic) return comicPane;
 
   return (
     <>
     {comicPane}
     <div className="page explore" hidden={comic}>
-      <WorldSwitch worlds={WORLDS} active={active} total={lib.books.filter(isLightNovel).length} collage={collage} onSettle={onSettle} onChange={pickWorld} />
+      <WorldSwitch worlds={WORLDS} active={active} total={lib.books.length} unit="本书" collage={collage} onSettle={onSettle} onChange={pickWorld} />
+      <CatalogNotice lib={lib} />
 
       <div className="filters">
         <div className="filters-row">
@@ -149,19 +169,26 @@ export default function Explore() {
             </select>
           </label>
         </div>
-        <div className="filters-tags" role="group" aria-label="标签">
+        <div className={`filters-tags${expanded ? ' expanded' : ''}`} role="group" aria-label="标签">
           {topTags.map(([t, c]) => (
             <button key={t} className="chip" aria-pressed={extra.includes(t)} onClick={() => toggleTag(t)}>
               {t}<span className="chip-count num">{c}</span>
             </button>
           ))}
         </div>
-        <p className="filters-count muted"><span className="num">{books.length.toLocaleString()}</span> 本{f.worldTag ? ` · ${f.worldTag}` : ''}{f.extra.length ? ` · ${f.extra.join(' · ')}` : ''}</p>
+        <div className="filters-summary">
+          <p className="filters-count muted"><span className="num">{books.length.toLocaleString()}</span> 本{f.worldTag ? ` · ${f.worldTag}` : ''}{f.extra.length ? ` · ${f.extra.join(' · ')}` : ''}</p>
+          {tags.length > 14 && <button className="btn btn-ghost sm" aria-expanded={expanded} onClick={() => setExpanded(v => !v)}>{expanded ? '收起标签' : `全部标签 ${tags.length}`}</button>}
+          {(active || status || extra.length > 0 || onlyIll) && <button className="btn btn-ghost sm" onClick={reset}>清除筛选</button>}
+        </div>
       </div>
 
       {lib.status === 'loading' && <div className="loading-line"><span />{lib.message}</div>}
-      {lib.status === 'error' && <p className="center-note">{lib.message}</p>}
-      <MasonryWall books={books} flip={flip} onOpen={openBook} />
+      {lib.status === 'ready' && !books.length && <p className="center-note">
+        {lib.books.length ? '没有符合当前筛选的书' : '书目为空'}
+        <Link className="btn btn-ghost sm" to={lib.books.length ? '/search' : '/plugins'}>{lib.books.length ? '去书源搜索' : '管理书目'}</Link>
+      </p>}
+      <MasonryWall books={books} flip={f.extra.length || f.status || f.worldTag ? [] : flip} onOpen={openBook} />
     </div>
     </>
   );

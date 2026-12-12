@@ -92,7 +92,8 @@ export function sourceCoverUrls(src) {
     `https://wsrv.nl/?url=${encodeURIComponent(src)}&w=360&output=webp&q=82`,
     `https://i0.wp.com/${bare}?w=360`,
     `https://${bare}`,
-    ...(src.startsWith('http://') ? [src] : []),
+    // Android WebView 的 HTTPS 页面会直接拦截 HTTP 图片，保留上面的 HTTPS 直连和代理。
+    ...(src.startsWith('http://') && globalThis.location?.protocol !== 'https:' ? [src] : []),
   ];
 }
 //
@@ -150,7 +151,9 @@ function sourceCover(src, near) {
   const entry = { at: Date.now(), ok: undefined, nears: [near || (() => true)] };
   entry.p = (async () => {
     await loadKnown();
-    const urls = [...new Set([known[src], ...sourceCoverUrls(src)].filter(Boolean))];
+    const cached = known[src];
+    const usable = globalThis.location?.protocol !== 'https:' || !cached?.startsWith('http://');
+    const urls = [...new Set([usable && cached, ...sourceCoverUrls(src)].filter(Boolean))];
     const url = await schedule(() => raceImage(urls, { stagger: 2000, timeout: 15000 }), () => entry.nears.some(f => f()));
     entry.ok = !!url;
     // 只记代理地址：原站直连通不通取决于当下的网络（开没开代理、换没换 Wi-Fi），记下来换个网络会卡很久才失败

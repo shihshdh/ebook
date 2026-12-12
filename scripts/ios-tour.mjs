@@ -26,10 +26,12 @@ const byText = (sel, re) => $$(sel).find(b => re.test(b.textContent || ''));
 // 按坐标点：阅读器按点的位置分左翻 / 右翻 / 中间开菜单，el.click() 的坐标是 0
 const tap = (x, y) => { const el = document.elementFromPoint(x, y); el?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: x, clientY: y, view: window })); return el ? el.tagName + '.' + String(el.className).slice(0, 40) : 'nothing'; };
 const page = () => {
-  const r = document.documentElement, cs = getComputedStyle(r), bar = $('.tabbar, .tab-bar, nav[class*=tab]');
+  const r = document.documentElement, cs = getComputedStyle(r), bar = $('.lg-tabbar');
   const b = bar?.getBoundingClientRect();
   return {
     hash: location.hash, w: innerWidth, h: innerHeight,
+    blocked: window.__readerFixture?.blocked,
+    errors: window.__readerFixture?.errors,
     overflowX: r.scrollWidth > innerWidth + 1,
     safeTop: cs.getPropertyValue('--native-safe-top').trim() || cs.getPropertyValue('--safe-top').trim(),
     safeBottom: cs.getPropertyValue('--native-safe-bottom').trim() || cs.getPropertyValue('--safe-bottom').trim(),
@@ -56,7 +58,7 @@ async function run(name, body, timeout = 120000) {
   await sleep(100);
   const r = JSON.parse(readFileSync(res, 'utf8'));
   if (!r.ok) return { name, ok: false, error: r.error };
-  try { const v = JSON.parse(r.value); return { name, ok: true, result: v.r, page: v.page }; } catch { return { name, ok: true, result: r.value }; }
+  try { const v = JSON.parse(r.value); return { name, ok: true, result: v.r, page: v.page }; } catch { return { name, ok: false, error: '巡检结果格式错误' }; }
 }
 
 let shotNo = 0;
@@ -65,14 +67,15 @@ async function step(name, body, { settle = 1200, timeout } = {}) {
   const r = await run(name, body, timeout);
   await sleep(settle);
   const file = join(out, `${String(++shotNo).padStart(2, '0')}-${name}.png`);
-  try { execFileSync('xcrun', ['simctl', 'io', device, 'screenshot', file], { stdio: 'ignore' }); } catch (e) { r.shotError = String(e.message || e).slice(0, 120); }
+  try { execFileSync('xcrun', ['simctl', 'io', device, 'screenshot', file], { stdio: 'ignore' }); } catch (e) { r.ok = false; r.error ||= String(e.message || e).slice(0, 120); }
   report.push(r);
   console.log(`${r.ok ? 'ok ' : 'ERR'} ${name}${r.ok ? '' : ' ' + r.error}${r.page?.overflowX ? ' [横向溢出 ' + r.page.wide.join(' ') + ']' : ''} ${r.result ? JSON.stringify(r.result).slice(0, 160) : ''}`);
   return r;
 }
 
 // App 起来、首页渲染出来；起不来（闪退、通道没开）就别一屏屏干等了
-const boot = await run('boot', `return await until(() => document.querySelector('.route.is-active') && 'ready', 60000);`, 90000);
+const boot = await run('boot', `if (window.__readerFixture?.host !== 'reader.fixture') throw Error('缺少离线夹具');
+  return await until(() => !$('.splash') && $('.route.is-active .hero-cta') && $('.lg-tabbar') && window.__readerFixture.hits.out === 3 && 'ready', 60000);`, 90000);
 if (!boot.ok || boot.result !== 'ready') {
   try { execFileSync('xcrun', ['simctl', 'io', device, 'screenshot', join(out, '00-boot-failed.png')], { stdio: 'ignore' }); } catch { /* 截不到就算了 */ }
   writeFileSync(join(out, 'tour.json'), JSON.stringify([boot], null, 1));
@@ -86,17 +89,37 @@ await step('tab-glass-held', `const bar=$('.lg-tabbar'); const items=$$('.lg-tab
   const a=items[0].getBoundingClientRect(),b=items[2].getBoundingClientRect();window.__glassEnd={x:b.x+b.width/2,y:b.y+b.height/2};
   bar.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerId:73,isPrimary:true,pointerType:'touch',clientX:a.x+a.width/2,clientY:a.y+a.height/2}));
   for(let n=1;n<=8;n++){bar.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerId:73,isPrimary:true,pointerType:'touch',clientX:(a.x+a.width/2)+(b.x+b.width/2-a.x-a.width/2)*n/8,clientY:b.y+b.height/2}));await sleep(18);}
-  await sleep(180);const lens=$('.lg-lens'),q=lens.getBoundingClientRect();return {visible:getComputedStyle(lens).visibility,filter:getComputedStyle(lens).backdropFilter||getComputedStyle(lens).webkitBackdropFilter,w:q.width,h:q.height,barH:bar.clientHeight};`,{settle:150});
+  // 冷启动的首帧可能晚于定时器。先让最后一次 pointermove 绘制，再检查按住位置。
+  await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+  await sleep(300);const lens=$('.lg-lens'),q=lens.getBoundingClientRect(),canvas=bar.querySelector('canvas');
+  const optical=bar.hasAttribute('data-glass-moving');
+  return {visible:getComputedStyle(lens).visibility,filter:getComputedStyle(lens).backdropFilter||getComputedStyle(lens).webkitBackdropFilter,w:q.width,h:q.height,barH:bar.clientHeight,
+    painted:optical?!!(canvas?.width&&canvas.height&&getComputedStyle(canvas).opacity>0):getComputedStyle(lens).opacity>0, delta:q.x+q.width/2-window.__glassEnd.x};`,{settle:150});
 await step('tab-glass-rest', `const bar=$('.lg-tabbar');bar.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerId:73,isPrimary:true,pointerType:'touch',clientX:__glassEnd.x,clientY:__glassEnd.y}));await until(()=>!bar.hasAttribute('data-lifted'),3000);
-  const p=$('.lg-pill').getBoundingClientRect(),a=$('.lg-tabbar a.active')?.getBoundingClientRect();return {delta:a?p.x+p.width/2-a.x-a.width/2:999,lifted:bar.hasAttribute('data-lifted')};`,{settle:100});
+  const p=$('.lg-pill').getBoundingClientRect(),a=$('.lg-tabbar a.active')?.getBoundingClientRect();return {delta:a?p.x+p.width/2-a.x-a.width/2:999,lifted:bar.hasAttribute('data-lifted'),target:location.hash};`,{settle:100});
 const sheetEdges = async () => step('sheet-safe-corners', `const s=$('.sheet'),q=s.getBoundingClientRect(),probe=document.createElement('div');probe.style.cssText='position:fixed;visibility:hidden;padding-bottom:var(--safe-b)';document.body.append(probe);const safe=parseFloat(getComputedStyle(probe).paddingBottom)||0;probe.remove();
-  const body=s.querySelector('.sheet-body');const last=s.querySelector('.cx-chapter-list li:last-child');const old=body.scrollTop;body.scrollTop=body.scrollHeight;await sleep(100);const lastBottom=last?.getBoundingClientRect().bottom,bodyBottom=body.getBoundingClientRect().bottom;body.scrollTop=old;return {gap:innerHeight-q.bottom,safe,radius:parseFloat(getComputedStyle(s).borderBottomLeftRadius),left:q.left,right:q.right,lastBottom,bodyBottom};`,{settle:100});
+  const body=s.querySelector('.sheet-body');const last=s.querySelector('.cx-chapter-list li:last-child');const old=body.scrollTop;body.scrollTop=body.scrollHeight;await sleep(100);const lastBottom=last.getBoundingClientRect().bottom,bodyBottom=body.getBoundingClientRect().bottom;body.scrollTop=old;return {gap:innerHeight-q.bottom,safe,radius:parseFloat(getComputedStyle(s).borderBottomLeftRadius),left:q.left,right:q.right,width:innerWidth,lastBottom,bodyBottom};`,{settle:100});
 const readerTurns = async () => step('comic-page-turns', `const mode=byText('.rd-dock button',/^阅读方式$/);mode?.click();await sleep(200);byText('.rd-settings button',/^左右翻页$/)?.click();$('.rd-scrim')?.click();
   const ready=()=>$$('.cr-frame.is-visible img').some(i=>i.complete&&i.naturalWidth);if(!await until(ready,20000))throw Error('翻页模式没有显示正文');
   const before=$('.rd-ambient-bottom span')?.textContent||'';const match=before.match(/[0-9]+/g);const start=+(match?.[0]||1)-1,total=+(match?.[1]||1);let record=true,black=0,frames=0;
   function sample(){if(!record)return;frames++;if(!ready())black++;requestAnimationFrame(sample)}requestAnimationFrame(sample);
-  const turns=[];try{for(let n=1;n<=Math.min(5,total-start-1);n++){const at=Date.now();window.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));const target=start+n;const loaded=await until(()=>$$('.cr-frame.is-visible img').some(i=>i.dataset.image===String(target)&&i.complete&&i.naturalWidth),20000);turns.push({ms:Date.now()-at,loaded:!!loaded});if(!loaded)break;await sleep(200);}}finally{record=false;}
-  return {turns,black,frames};`,{settle:200,timeout:150000});
+  const turns=[];try{for(let n=1;n<=Math.min(5,total-start-1);n++){const at=Date.now();tap(innerWidth*.8,innerHeight*.5);const target=start+n;const loaded=await until(()=>$$('.cr-frame.is-visible img').some(i=>i.dataset.image===String(target)&&i.complete&&i.naturalWidth),20000);turns.push({ms:Date.now()-at,loaded:!!loaded});if(!loaded)break;await sleep(200);}}finally{record=false;}
+  return {turns,black,frames,total};`,{settle:200,timeout:150000});
+const readerChrome = async () => step('comic-reader-chrome', `
+  if ($('.comic-reader2.is-open')) {
+    tap(innerWidth / 2, innerHeight / 2);
+    if (!await until(() => $('.comic-reader2 .rd-menu-trigger'), 3000)) throw Error('阅读菜单没有收起');
+  }
+  tap(innerWidth / 2, innerHeight / 2);
+  return !!await until(() => $('.comic-reader2.is-open .rd-bottom.show .rd-dock'), 3000);`);
+const home = async () => step('home', `location.hash = '#/'; scrollTo(0,0);
+  return await until(() => $('.route.is-active .home .hero-cta') && document.documentElement.dataset.theme);`);
+const shelf = async () => step('shelf', `location.hash = '#/shelf';
+  return await until(() => byText('.route.is-active .shelf-item .shelf-ext', /^漫画$/) && '漫画');`);
+const plugins = async () => step('plugins', `location.hash = '#/plugins';
+  const section=await until(() => $('.route.is-active #comicsources .bs-list'));
+  section.scrollIntoView({block:'center'});
+  return [...section.querySelectorAll('.bs-name strong')].map(el=>el.textContent);`);
 
 if (appearance === 'dark') {
   // 模拟器已经切到深色：外观选「跟随系统」，App 跟着变深色
@@ -106,7 +129,7 @@ if (appearance === 'dark') {
     button.click();
     await until(() => document.documentElement.getAttribute('data-theme') === 'dark', 5000);
     return {theme: document.documentElement.getAttribute('data-theme'), systemDark: matchMedia('(prefers-color-scheme: dark)').matches, selected: button.getAttribute('aria-checked')};`);
-  await step('home', `location.hash = '#/'; await sleep(1500); scrollTo(0, 0); return document.documentElement.getAttribute('data-theme');`);
+  await home();
   await step('explore-comic', `location.hash = '#/explore'; await until(() => $('.route.is-active .explore-kind')); byText('.route.is-active .explore-kind .chip', /^漫画$/)?.click();
     return await until(() => $$('.route.is-active .explore-comic .mw-tile').length > 4, 90000) && $$('.route.is-active .explore-comic .mw-tile').length;`, { settle: 3000 });
   await step('comic-sheet', `$('.route.is-active .explore-comic .mw-tile')?.click(); return await until(() => $$('.sheet .cx-chapter-list li').length, 60000);`, { settle: 2000 });
@@ -114,11 +137,11 @@ if (appearance === 'dark') {
   await step('comic-reader', `const b = byText('.sheet .cs-read-row button, .sheet button', /开始看|继续看/); b?.click();
     return await until(() => [...document.querySelectorAll('.cr-scroll img')].some(i => i.complete && i.naturalWidth), 60000) && 'image';`, { settle: 2500 });
   await readerTurns();
-  await step('comic-reader-chrome', `return tap(innerWidth / 2, innerHeight / 2);`);
-  await step('shelf', `location.hash = '#/shelf'; await sleep(2500); return $$('.route.is-active .cover').length;`);
-  await step('plugins', `location.hash = '#/plugins'; await sleep(1500); return 1;`);
+  await readerChrome();
+  await shelf();
+  await plugins();
 } else {
-  await step('home', `await sleep(2500); scrollTo(0, 0); return 1;`);
+  await home();
   await step('home-scrolled', `scrollTo(0, 900); await sleep(600); return scrollY;`);
   await step('explore-novel', `scrollTo(0, 0); location.hash = '#/explore'; await until(() => $('.route.is-active .explore-kind'));
     byText('.route.is-active .explore-kind .chip', /^轻小说$/)?.click(); return await until(() => $$('.route.is-active .mw-tile').length, 30000) && $$('.route.is-active .mw-tile').length;`, { settle: 2500 });
@@ -131,7 +154,8 @@ if (appearance === 'dark') {
   await step('explore-novel-return', `byText('.route.is-active .explore-kind .chip', /^轻小说$/)?.click(); scrollTo(0,0); await sleep(400);
     const page=$('.route.is-active .explore:not([hidden])'), hero=page?.querySelector('.ws');
     return {top:hero?.getBoundingClientRect().top, hidden:$$('.route.is-active .page[hidden]').map(e=>e.getBoundingClientRect().height), padding:parseFloat(getComputedStyle(page).paddingTop)};`,{settle:300});
-  await step('explore-comic-return', `byText('.route.is-active .explore-kind .chip', /^漫画$/)?.click();scrollTo(0,0);await sleep(500);return 1;`);
+  await step('explore-comic-return', `byText('.route.is-active .explore:not([hidden]) .explore-kind .chip', /^漫画$/)?.click();scrollTo(0,0);
+    return !!await until(()=>$('.route.is-active .explore-comic:not([hidden]) .mw-tile'));`);
   await step('explore-comic-wall', `$('.route.is-active .explore-comic .filters, .route.is-active .filters')?.scrollIntoView({ block: 'start' }); scrollBy(0, -60); await sleep(2500);
     return $$('.route.is-active .explore-comic .mw-tile').slice(0, 6).map(t => t.getAttribute('aria-label') || t.textContent.trim().slice(0, 12));`, { settle: 1500 });
   await step('comic-sheet', `scrollTo(0, 0); await sleep(300); $('.route.is-active .explore-comic .mw-tile')?.click();
@@ -144,49 +168,70 @@ if (appearance === 'dark') {
   await step('comic-reader', `const b = byText('.sheet .cs-read-row button', /开始看|继续看/); b?.click();
     return await until(() => $$('.cr-scroll img').some(i => i.complete && i.naturalWidth), 60000) ? 'image shown' : 'no image';`, { settle: 3000 });
   await readerTurns();
-  await step('comic-reader-chrome', `return tap(innerWidth / 2, innerHeight / 2);`);
+  await readerChrome();
   await step('comic-reader-toc', `const t = byText('.rd-dock button, .rd-dock [role=tab]', /目录/); t?.click(); await sleep(800); return !!$('.panel-toc, .rd-toc');`);
-  await step('comic-reader-settings', `const t = byText('.rd-dock button, .rd-dock [role=tab]', /设置|阅读|排版/); t?.click(); await sleep(800); return t?.textContent || 'no tab';`);
-  await step('comic-reader-immersive', `$('.rd-scrim')?.click(); await sleep(500); tap(innerWidth / 2, innerHeight / 2); await sleep(400);
-    const st = $('.cr-scroll'); st?.scrollBy?.(0, innerHeight * 0.8); return 1;`);
-  await step('shelf', `history.back(); await sleep(800); location.hash = '#/shelf'; await sleep(2500); return $$('.route.is-active .cover').length;`);
+  await step('comic-reader-settings', `$('.rd-panel [aria-label="关闭面板"]').click(); await sleep(350);
+    byText('.rd-dock [role=tab]', /^阅读方式$/).click();
+    return !!await until(() => byText('.rd-settings [aria-selected=true]', /^左右翻页$/));`);
+  await step('comic-reader-immersive', `byText('.rd-settings button', /^上下条漫$/).click();
+    await until(() => $('.comic-reader2.mode-scrolled .cr-scroll img'));
+    $('.rd-scrim').click(); await sleep(500); tap(innerWidth / 2, innerHeight / 2); await sleep(400);
+    const st = $('.cr-scroll'), y=st.scrollTop; st.scrollBy(0, innerHeight * 0.8);
+    return !!await until(()=>st.scrollTop>y && $('.comic-reader2:not(.is-open) .rd-menu-trigger'),3000);`);
+  await shelf();
   await step('search', `location.hash = '#/search?q=' + encodeURIComponent('咒术回战'); return await until(() => /漫画 [1-9]/.test($('.route.is-active .results-count')?.textContent || ''), 60000) ? $('.route.is-active .results-count').textContent : 'no comic results';`, { settle: 2500 });
-  await step('plugins', `location.hash = '#/plugins'; await sleep(1500); $('#comicsources')?.scrollIntoView({ block: 'start' }); scrollBy(0, -70); return $$('#comicsources .bs-list > li').length;`);
+  await plugins();
   await step('comic-switch-shape', `const switches=$$('#comicsources .switch').slice(0,12);return switches.map(e=>{const r=e.getBoundingClientRect();return {w:r.width,h:r.height};});`,{settle:300});
-  await step('novel-sheet', `location.hash = '#/'; await sleep(1500); scrollTo(0, 0); byText('.route.is-active button, .route.is-active a', /看看这本/)?.click();
-    return await until(() => $('.sheet .sheet-title')?.textContent, 15000);`, { settle: 1800 });
+  await step('novel-sheet', `location.hash = '#/'; await until(()=>$('.route.is-active .home')); scrollTo(0, 0);
+    const b = await until(()=>$('.route.is-active .illus-card')); b.scrollIntoView({block:'center'}); await sleep(400);
+    const title=b.querySelector('.illus-title').textContent; b.click();
+    return !!await until(() => $('.sheet .vol-list') && $('.sheet .sheet-title')?.textContent.startsWith(title.replace(/…$/,'')), 15000);`, { settle: 1800 });
   // 下载按钮先入架、不会自动打开。用固定本地TXT验证真实阅读器，避免把上游下载慢误算成阅读器失败。
   await step('novel-reader', `const id='local:tour-novel';
     const text=['第一章 旅途', ...Array(180).fill('这是一段用于iPhone阅读验收的本地小说正文。'), '第二章 归来', ...Array(120).fill('远处的灯火亮了起来。')].join(String.fromCharCode(10));
-    const q=indexedDB.open('librarium',1), db=await new Promise((r,j)=>{q.onsuccess=()=>r(q.result);q.onerror=j});
+    $('.sheet-close').click(); if(!await until(()=>!$('.sheet'),3000))throw Error('详情没有关闭');
+    const q=indexedDB.open('reader.fixture',1), db=await new Promise((r,j)=>{q.onsuccess=()=>r(q.result);q.onerror=j});
     await new Promise((r,j)=>{const t=db.transaction(['shelf','blob'],'readwrite');t.objectStore('shelf').put({id,title:'iPhone小说验收',ext:'txt',source:'local',addedAt:Date.now()},id);t.objectStore('blob').put(new Blob([text],{type:'text/plain'}),id);t.oncomplete=r;t.onerror=j});db.close();
     location.hash='#/read/'+encodeURIComponent(id);
     const ok=await until(()=>$('.reader2 .epub-container iframe')?.contentDocument?.body?.textContent?.includes('iPhone阅读验收'),60000);
     return {label:'本地TXT→真实EPUB阅读器',ok:!!ok,hash:location.hash};`, {settle:2000,timeout:90000});
-  await step('novel-reader-chrome', `if (!location.hash.includes('/read/')) return 'not in reader'; return tap(innerWidth / 2, innerHeight / 2);`);
+  await step('novel-reader-chrome', `$('.reader2 .rd-menu-trigger')?.click();
+    return !!await until(()=>$('.reader2:not(.comic-reader2).is-open .rd-bottom.show .rd-dock'),5000);`);
 }
 
 // 检查实际内容：命令成功执行不代表漫画出图/目录就绪。
 const required = {
-  'tab-glass-held': r => r?.visible==='visible' && /blur/.test(r.filter) && r.h <= r.barH*1.12,
-  'tab-glass-rest': r => Math.abs(r?.delta)<1 && !r.lifted,
-  'sheet-safe-corners': r => r?.gap>=Math.max(8,r.safe)-1 && r.radius>=30 && r.left>=0 && r.right<=500 && (!r.lastBottom || r.lastBottom<r.bodyBottom-8),
-  'comic-page-turns': r => r?.turns.length>0 && r.turns.every(t=>t.loaded) && r.black===0,
+  'home': r => r === appearance,
+  'home-scrolled': r => r > 0,
+  'shelf': r => r === '漫画',
+  'plugins': r => r?.length === 1 && r[0] === '本地漫画',
+  'tab-glass-held': r => r?.visible==='visible' && /blur/.test(r.filter) && r.h <= r.barH*1.12 && r.painted && Math.abs(r.delta)<2,
+  'tab-glass-rest': r => Math.abs(r?.delta)<1 && !r.lifted && r.target === '#/shelf',
+  'sheet-safe-corners': r => r?.gap>=Math.max(8,r.safe)-1 && r.radius>=30 && r.left>=0 && r.right<=r.width && r.lastBottom>0 && r.lastBottom<r.bodyBottom-8,
+  'comic-page-turns': r => r?.total===12 && r.turns.length===5 && r.turns.every(t=>t.loaded) && r.frames>0 && r.black===0,
   'comic-disc-covers': r => r?.real === true && r.count >= 2,
   'explore-novel-return': r => r?.top >= 0 && r.padding >= 8 && r.padding <= 100 && Math.abs(r.top-r.padding)<2 && r.hidden.every(h=>h===0),
-  'comic-switch-shape': r => r?.length > 0 && r.every(s=>s.w===51&&s.h===31),
+  'comic-switch-shape': r => r?.length > 0 && r.every(s=>Math.abs(s.w-51)<.1&&Math.abs(s.h-31)<.1),
   'appearance-system': r => r?.theme === 'dark' && r?.systemDark && r?.selected === 'true',
   'explore-novel': r => Number(r) > 0,
   'explore-comic': r => Number(r) > 4,
   'explore-comic-top': r => Number(r) > 4,
-  'comic-sheet': r => Number(r) > 0,
+  'explore-comic-return': r => r === true,
+  'explore-comic-wall': r => r?.length >= 5 && r.every(Boolean),
+  'comic-sheet': r => Number(r) === 36,
+  'comic-sheet-chapters': r => r?.minTap>=44 && !!r.title,
   'comic-reader': r => r === 'image' || r === 'image shown',
   'comic-reader-toc': r => r === true,
+  'comic-reader-chrome': r => r === true,
+  'comic-reader-settings': r => r === true,
+  'comic-reader-immersive': r => r === true,
   'comic-shelf-add': r => r === 'added',
-  'search': r => typeof r === 'string' && r !== 'no comic results',
+  'search': r => typeof r === 'string' && /漫画 3 部/.test(r),
+  'novel-sheet': r => r === true,
   'novel-reader': r => r?.ok === true,
+  'novel-reader-chrome': r => r === true,
 };
-for (const row of report) if (row.ok && required[row.name] && !required[row.name](row.result)) {
+for (const row of report) if (row.ok && (!required[row.name]?.(row.result) || row.page?.blocked?.length !== 0 || row.page?.errors?.length !== 0)) {
   row.ok = false; row.error = '实际页面未达到预期：' + JSON.stringify(row.result);
 }
 writeFileSync(join(out, 'tour.json'), JSON.stringify(report, null, 1));

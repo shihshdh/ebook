@@ -2,6 +2,22 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
 
+test('older WebViews without throwIfAborted can read a chapter and still cancel it', () => {
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import assert from 'node:assert/strict';
+    delete AbortSignal.prototype.throwIfAborted;
+    await import('./src/lib/native.js');
+    const { requestBudget, loadChapterImages } = await import('./src/comic/request-budget.js');
+    const ctl = new AbortController();
+    const chapter = () => requestBudget(s => loadChapterImages(() => ({ images: ['page1'] }), s), { signal: ctl.signal });
+    assert.deepEqual(await chapter(), ['page1']);
+    ctl.abort();
+    await assert.rejects(chapter(), { name: 'AbortError' });
+    assert.throws(() => ctl.signal.throwIfAborted(), { name: 'AbortError' });
+  `], { cwd: new URL('..', import.meta.url), encoding: 'utf8', timeout: 5000 });
+  assert.equal(run.status, 0, run.stderr);
+});
+
 test('real Capacitor proxy: native open, immersive mode and file import do not hang on then()', () => {
   const run = spawnSync(process.execPath, ['--input-type=module', '-e', `
     import assert from 'node:assert/strict';
@@ -19,7 +35,7 @@ test('real Capacitor proxy: native open, immersive mode and file import do not h
     let timer;
     await Promise.race([
       (async()=>{
-        await native.appReady();
+        await Promise.all([native.appReady(), native.appReady()]);
         await native.lanzou.open({url:'https://example.com/book',pwd:'test',title:'Book'});
         await native.browser.open({url:'https://example.com'});
         native.setImmersive(true);
@@ -37,6 +53,7 @@ test('real Capacitor proxy: native open, immersive mode and file import do not h
     assert.equal(calls.find(c=>c.method==='openLanzou').options.pwd,'test');
   `], {cwd:new URL('..',import.meta.url),encoding:'utf8',timeout:5000});
   assert.equal(run.status,0,run.stderr||run.stdout);
+  assert.doesNotMatch(run.stderr + run.stdout, /already registered/);
 });
 
 // Fresh processes prevent module caching from hiding differences between platforms.

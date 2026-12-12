@@ -102,6 +102,20 @@ test('全部删除后重启保持空列表；另一个新账户仍自动获得�
   database();
   assert.equal((await (await freshModule()).listSources()).length, bundle.sources.length);
 });
+test('手动补齐只补缺项，同站自定义和开关照旧，补齐后不重复写', async () => {
+  const source = { ...bundle.sources[0].source, bookSourceName: '我的站点' };
+  const old = { id: sourceIdOf(source), source, enabled: false, addedAt: 1, test: { ok: false } };
+  const db = database([['legado:sources', [old]], ['legado:defaults:1', DEFAULTS_VERSION]]);
+  const api = await freshModule();
+  assert.equal(await api.missingTextSources(await api.listSources()), bundle.sources.length - 1);
+  assert.equal(await api.restoreTextSources(), bundle.sources.length - 1);
+  assert.equal(await api.restoreTextSources(), 0);
+  assert.deepEqual(db.writes, ['legado:sources']);
+  const again = await (await freshModule()).listSources();
+  assert.deepEqual(again[0], old);
+  assert.equal(again.length, bundle.sources.length);
+  assert.equal(await api.missingTextSources(again), 0);
+});
 test('升级已有账户：保留原源与关闭状态，只补缺少的默认源', async () => {
   const source = { ...bundle.sources[0].source, bookSourceName: '自定义' };
   const old = { id: sourceIdOf(source), source, enabled: false, addedAt: 123, test: { ok: false, why: '旧记录' } };

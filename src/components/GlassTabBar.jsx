@@ -1,13 +1,13 @@
 // iPhone 底栏：照 iOS 26/27 的液态玻璃标签栏做。
 //
-// 静止：一条浮在内容上的玻璃胶囊，选中的那格垫一块同心的灰色胶囊，图标和字是单色，选中的用强调色。
+// 静止：一条浮在内容上的玻璃胶囊，选中的那格垫一块同心的蓝色玻璃。
 // 手指一碰：选中块轻轻浮起为透明玻璃透镜，图标轻微放大，边缘保留很淡的色散；
-// 手指拖着它在格子之间走，每跨过一格轻轻一震（selection）。松手：透镜按弹簧落到最近那格，再沉回去变回灰色胶囊。
+// 手指拖着它在格子之间走，每跨过一格轻轻一震（selection）。松手：透镜按弹簧落到最近那格，再沉回去。
 // 点另一格也一样：透镜从当前格浮起、滑过去、落下。点当前格：回到页面顶部（iOS 惯例）。
 // 搜索按 HIG 拆出来，放在右边一颗单独的玻璃圆钮里。
 //
 // 实现：
-//   · 手指按着的时候用 requestAnimationFrame 逐帧推弹簧（这时不切页，主线程是空的）；
+//   · 拖动时指尖决定位置，速度只影响玻璃的形变。手指停下来，透镜恢复原形后停止绘制。
 //   · 松手 / 路由从别处变了：把剩下的整段弹簧轨迹一次算好（每 1/60 秒一个点），交给 WAAPI 在合成线程播——
 //     松手那一刻立刻切页，新页面第一次渲染再重，透镜也不会卡；播到一半又按下去，从轨迹上当时的位置和速度接着来。
 //   · 透镜里「放大的图标」是同一排标签的一份拷贝（aria-hidden），平移到和底下对齐、绕透镜中心放大；
@@ -20,34 +20,42 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import Icon from './Icon.jsx';
 import { haptic, prepareHaptic } from '../lib/native.js';
 import { prefersReduced } from '../lib/motion.js';
+import { DockLens } from './GlassControls.jsx';
+import './GlassTabBar.css';
 
-// 弹簧（质量 1）：拖着的时候跟得紧，透镜略微落后于手指、被速度拉长；松手后软一点，落位时像果冻一样晃两下
-const SX_DRAG = { k: 1200, c: 64 };     // 阻尼比约 0.84
-const SX_SETTLE = { k: 560, c: 40 };   // 阻尼比约 0.6：过冲一下、再回一下
-const SL = { k: 640, c: 44 };          // 浮起时先鼓过头一点再回来（阻尼比约 0.6）
+const SX_TAP = { k: 1200, c: 64 };
+const SX_SETTLE = { k: 560, c: 40 };
+const SL = { k: 640, c: 44 };
 const DT = 1 / 240;                   // 积分步长
 const SAMPLE = 1 / 60;                // 交给 WAAPI 的取样间隔
-const MAG = 0.07;                     // 透镜里放大多少
+const MAG = 0.15;
 const DISPERSE = 0.009;               // 红、蓝两色的像相对放大多少（横向色差）
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
-function step(s, dt) {
+function step(s, dt, dragging = false) {
+  if (dragging) {
+    const travel = s.tx - s.x;
+    s.vx = travel ? clamp(travel / Math.max(dt, .008), -900, 900) : s.vx * Math.exp(-dt * 21);
+    s.x = s.tx;
+  }
   for (let t = 0; t < dt; t += DT) {
     const h = Math.min(DT, dt - t);
     // 手指松开、透镜快到了才开始往下沉（不然还在半路就落下去，看着像没拖到）
     if (s.release && s.tL > 0 && Math.abs(s.x - s.tx) < 5 && Math.abs(s.vx) < 260) s.tL = 0;
-    const SX = s.release ? SX_SETTLE : SX_DRAG;
-    s.vx += (-SX.k * (s.x - s.tx) - SX.c * s.vx) * h; s.x += s.vx * h;
+    if (!dragging) {
+      const SX = s.release ? SX_SETTLE : SX_TAP;
+      s.vx += (-SX.k * (s.x - s.tx) - SX.c * s.vx) * h; s.x += s.vx * h;
+    }
     s.vL += (-SL.k * (s.L - s.tL) - SL.c * s.vL) * h; s.L += s.vL * h;
   }
   return Math.abs(s.x - s.tx) > .3 || Math.abs(s.vx) > 4 || Math.abs(s.L - s.tL) > .004 || Math.abs(s.vL) > .02;
 }
 
-// 一个状态 → 四个元素该是什么样（transform / opacity）
+// 透镜、底片和三个折射层共用一条轨迹。
 function frame(g, s) {
   const L = clamp(s.L, 0, 1.05), on = clamp(L, 0, 1);
   // 速度越快拉得越长、越扁（体积大致守恒），像一滴被拖着走的水
-  const stretch = Math.min(.09, Math.abs(s.vx) / 5000) * on;
+  const stretch = Math.min(.13, Math.abs(s.vx) / 5600) * on;
   const sx = (g.W0 / g.W1 + (1 - g.W0 / g.W1) * L) * (1 + stretch);
   const sy = (g.H0 / g.H1 + (1 - g.H0 / g.H1) * L) / (1 + stretch * .55);
   const lx = s.x - g.W1 / 2, ly = (g.H - g.H1) / 2;
@@ -75,7 +83,7 @@ function TabItems({ tabs, activeIndex, clone }) {
     );
     return clone
       ? <span key={t.to} className="lg-tab is-on">{inner}</span>
-      : <NavLink key={t.to} to={t.to} end={t.to === '/'} data-tab={i} className="lg-tab" draggable={false}>{inner}</NavLink>;
+      : <NavLink key={t.to} to={t.to} end={t.to === '/'} data-tab={i} className="lg-tab" draggable={false}>{on && <i data-glass-highlight="" aria-hidden="true" />}{inner}</NavLink>;
   });
 }
 
@@ -87,7 +95,7 @@ export default function GlassTabBar({ tabs, hidden, searchTab }) {
   const bar = useRef(null), lens = useRef(null), pill = useRef(null), mag = useRef(null), red = useRef(null), blue = useRef(null);
   const g = useRef(null);          // 量好的尺寸
   const s = useRef(null);          // 弹簧状态 { x, vx, tx, L, vL, tL, release }
-  const raf = useRef(0), baked = useRef(null), touch = useRef(null), skipClick = useRef(false);
+  const raf = useRef(0), baked = useRef(null), touch = useRef(null), skipUntil = useRef(0);
   const activeRef = useRef(active); activeRef.current = active;
 
   const measure = () => {
@@ -97,9 +105,10 @@ export default function GlassTabBar({ tabs, hidden, searchTab }) {
     if (!items.length) return null;
     const W = items[0].getBoundingClientRect().width, H = el.clientHeight, width = el.clientWidth;
     const W0 = W - 2, H0 = H - 12;
-    const H1 = H0 + 6, W1 = W0 + 8;
+    const H1 = H0 + 14, W1 = W0 + 12;
     const barLeft = el.getBoundingClientRect().left;
-    g.current = { W, H, W0, H0, W1, H1, centers: items.map(it => it.getBoundingClientRect().left - barLeft + it.getBoundingClientRect().width / 2), width };
+    const centers = items.map(it => { const rect = it.getBoundingClientRect(); return rect.left - barLeft + rect.width / 2; });
+    g.current = { H, W0, H0, W1, H1, centers, width };
     const st = el.style;
     st.setProperty('--lg-w0', `${W0}px`); st.setProperty('--lg-h0', `${H0}px`); st.setProperty('--lg-w1', `${W1}px`); st.setProperty('--lg-h1', `${H1}px`);
     st.setProperty('--lg-bar-w', `${width}px`);
@@ -160,13 +169,12 @@ export default function GlassTabBar({ tabs, hidden, searchTab }) {
     let last = performance.now();
     setOn(true);
     const tick = (now) => {
-      const dt = Math.min(1 / 30, (now - last) / 1000); last = now;
-      step(s.current, dt);
+      const t = touch.current;
+      if (!t) { raf.current = 0; return; }
+      const dt = clamp((now - last) / 1000, .001, 1 / 30); last = now;
+      const moving = step(s.current, dt, t.moved);
       apply(frame(g.current, s.current));
-      // 拖着跨过一格：轻轻一震
-      const i = nearest(s.current.x);
-      if (touch.current && i !== touch.current.over) { touch.current.over = i; if (touch.current.moved) haptic('selection'); }
-      raf.current = touch.current ? requestAnimationFrame(tick) : 0;
+      raf.current = moving ? requestAnimationFrame(tick) : 0;
     };
     raf.current = requestAnimationFrame(tick);
   };
@@ -198,7 +206,7 @@ export default function GlassTabBar({ tabs, hidden, searchTab }) {
       return;
     }
     if (touch.current || s.current.tx === target) return;
-    if (prefersReduced()) { stopBaked(); Object.assign(s.current, { x: target, tx: target, vx: 0, L: 0, tL: 0 }); apply(frame(geo, s.current)); return; }
+    if (prefersReduced()) { stopBaked(); Object.assign(s.current, { x: target, tx: target, vx: 0, L: 0, vL: 0, tL: 0 }); apply(frame(geo, s.current)); setOn(false); return; }
     stopBaked();
     Object.assign(s.current, { tx: target, release: true });
     bake();
@@ -224,17 +232,25 @@ export default function GlassTabBar({ tabs, hidden, searchTab }) {
     return () => { ro.disconnect(); cancelAnimationFrame(raf.current); clearTimeout(baked.current?.timer); baked.current?.anims.forEach(a => a.cancel()); };
   }, [tabs.length]);
 
-  const localX = (e) => e.clientX - bar.current.getBoundingClientRect().left;
+  // 仅按下时测一次。拖动过程中只更新光源与透镜，不读布局。
+  const shine = (x, y) => {
+    const geo = g.current;
+    const st = lens.current.style;
+    st.setProperty('--light-x', `${20 + 60 * clamp(x / geo.width, 0, 1)}%`);
+    st.setProperty('--light-y', `${clamp(y / geo.H, 0, 1) * 30}%`);
+  };
   const onDown = (e) => {
-    if (e.button > 0 || !e.isPrimary) return;
+    if (e.button > 0 || !e.isPrimary || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     const geo = g.current || measure();
     if (!geo || !s.current) return;
     prepareHaptic('selection');
     stopBaked();
-    const x = localX(e);
-    touch.current = { id: e.pointerId, x0: x, moved: false, over: nearest(s.current.x), start: performance.now() };
+    const { left, top } = bar.current.getBoundingClientRect();
+    const x = e.clientX - left;
+    touch.current = { id: e.pointerId, left, top, x0: x, moved: false, over: nearest(x), reduced: prefersReduced() };
     try { bar.current.setPointerCapture(e.pointerId); } catch { /* 合成事件没有真实指针 */ }
-    if (prefersReduced()) return;
+    if (touch.current.reduced) return;
+    shine(x, e.clientY - top);
     // 透镜从当前选中的地方浮起，往手指那儿去
     Object.assign(s.current, { tx: rubber(x), tL: 1, release: false });
     if (activeRef.current < 0) Object.assign(s.current, { x: rubber(x) });
@@ -243,28 +259,43 @@ export default function GlassTabBar({ tabs, hidden, searchTab }) {
   const onMove = (e) => {
     const t = touch.current;
     if (!t || e.pointerId !== t.id) return;
-    const x = localX(e);
+    const x = e.clientX - t.left;
     if (!t.moved && Math.abs(x - t.x0) > 6) t.moved = true;
-    if (s.current) s.current.tx = rubber(x);
+    const i = nearest(x);
+    if (t.moved && i !== t.over) { t.over = i; haptic('selection'); }
+    if (t.reduced) return;
+    s.current.tx = rubber(x);
+    // WebView 忙于首屏合成时，下一帧可能很晚才到。位置随事件更新，弹簧仍按原节奏绘制形变。
+    if (t.moved) {
+      const st = s.current;
+      const now = performance.now();
+      const dt = Math.max((now - (t.lastMove ?? now - 16)) / 1000, .008);
+      t.lastMove = now;
+      st.vx = clamp((st.tx - st.x) / dt, -900, 900);
+      st.x = st.tx;
+      apply(frame(g.current, st));
+    }
+    shine(x, e.clientY - t.top);
+    live();
   };
   const finish = (e, cancelled) => {
     const t = touch.current;
     if (!t || e.pointerId !== t.id) return;
     touch.current = null;
     const geo = g.current;
-    // 以手指松开的位置为准；甩的时候顺着速度最多再送小半格（手已经过了半格线才会跨过去，不会选错）
-    const lead = clamp(s.current.vx * .04, -geo.W * .45, geo.W * .45);
-    const i = cancelled ? activeRef.current : nearest(t.moved ? s.current.tx + lead : localX(e));
+    // 反向、快速抬手时，以释放坐标选中，不用上一帧的速度推算要去的页面。
+    const x = e.clientX - t.left;
+    const i = cancelled ? activeRef.current : nearest(x);
     const to = tabs[i]?.to;
-    skipClick.current = true;
-    setTimeout(() => { skipClick.current = false; }, 400);
+    skipUntil.current = performance.now() + 400;
     if (i < 0) {
       Object.assign(s.current, { tL: 0, L: 0, vL: 0, vx: 0 });
       cancelAnimationFrame(raf.current); raf.current = 0; apply(frame(geo, s.current)); setOn(false);
     }
     if (i >= 0 && geo) {
+      if (t.moved && !cancelled) s.current.x = rubber(x);
       Object.assign(s.current, { tx: geo.centers[i], release: true });
-      if (prefersReduced()) Object.assign(s.current, { x: geo.centers[i], L: 0, tL: 0 });
+      if (t.reduced || prefersReduced()) Object.assign(s.current, { x: geo.centers[i], vx: 0, L: 0, vL: 0, tL: 0 });
       bake();
     }
     if (cancelled || !to) return;
@@ -273,21 +304,24 @@ export default function GlassTabBar({ tabs, hidden, searchTab }) {
       if (!t.moved) window.scrollTo({ top: 0, behavior: prefersReduced() ? 'auto' : 'smooth' });
       return;
     }
-    haptic(t.moved ? 'selection' : 'soft', .7);
+    if (!t.moved || t.over !== i) haptic(t.moved ? 'selection' : 'soft', .7);
     navigate(to);
   };
 
   // 链接自己的点击：手势已经处理过就拦下（键盘回车、读屏的点击照常走链接）
-  const onClickCapture = (e) => { if (skipClick.current) e.preventDefault(); };
+  const onClickCapture = (e) => {
+    if (e.detail > 0 && performance.now() < skipUntil.current && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) e.preventDefault();
+  };
 
   return (
     <div className={`lg-dock ${hidden ? 'is-hidden' : ''}`}>
-      <nav ref={bar} className="lg-tabbar lg-glass" aria-label="主导航"
+      <nav ref={bar} data-glass-host="" className="lg-tabbar lg-glass" aria-label="主导航"
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={e => finish(e, false)} onPointerCancel={e => finish(e, true)} onLostPointerCapture={e => finish(e, true)}
         onClickCapture={onClickCapture} onContextMenu={e => e.preventDefault()}>
-        <span ref={pill} className="lg-pill" aria-hidden="true" />
+        <DockLens value={active} />
+        <span ref={pill} data-glass-skip="" className="lg-pill" aria-hidden="true" />
         <div className="lg-tabs"><TabItems tabs={tabs} activeIndex={active} /></div>
-        <span ref={lens} className="lg-lens" aria-hidden="true">
+        <span ref={lens} data-glass-skip="" className="lg-lens" aria-hidden="true">
           <span ref={mag} className="lg-tabs lg-mag"><TabItems tabs={tabs} clone /></span>
           <span ref={red} className="lg-tabs lg-ca lg-ca-r"><TabItems tabs={tabs} clone /></span>
           <span ref={blue} className="lg-tabs lg-ca lg-ca-b"><TabItems tabs={tabs} clone /></span>
@@ -295,7 +329,7 @@ export default function GlassTabBar({ tabs, hidden, searchTab }) {
       </nav>
       {searchTab && (
         <NavLink to={searchTab.to} className={`lg-search lg-glass ${searchOn ? 'is-on' : ''}`} aria-label={searchTab.label}
-          onPointerDown={() => prepareHaptic('soft')} onClick={() => { if (!searchOn) haptic('soft', .7); else window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
+          onPointerDown={() => prepareHaptic('soft')} onClick={() => { if (!searchOn) haptic('soft', .7); else window.scrollTo({ top: 0, behavior: prefersReduced() ? 'auto' : 'smooth' }); }}>
           <Icon name="search" size={24} stroke={searchOn ? 2.2 : 1.8} />
         </NavLink>
       )}

@@ -21,7 +21,7 @@ export function readerBuffer({ length, load, change, dispose = page => page?.url
         ready.set(i, page); emit();
       }, error => {
         if (!dead && active.get(i) === controller && !controller.signal.aborted) {
-          ready.set(i, { error: String(error?.message || '没取到').slice(0, 60) }); emit();
+          ready.set(i, { error: String(error?.message || '没取到').slice(0, 60), ...(error?.reopen ? { reopen: true } : {}) }); emit();
         }
       }).finally(() => {
         if (active.get(i) === controller) active.delete(i);
@@ -46,6 +46,13 @@ export function readerBuffer({ length, load, change, dispose = page => page?.url
     },
     // Transfer the outgoing painted page to the chapter-transition owner.
     detach(i) { const page = ready.get(i); if (page?.url) { ready.delete(i); return page; } return null; },
+    // Only the failures whose signed addresses actually changed are obsolete.
+    // Let the existing window pump them in its normal priority order.
+    forgetErrors(indices) {
+      let changed = false;
+      for (const i of indices) if (ready.get(i)?.error) { ready.delete(i); changed = true; }
+      if (changed) { emit(); pump(); }
+    },
     retry(i) { const old = ready.get(i); if (old) dispose(old); ready.delete(i); cancel(i); emit(); pump(); },
     destroy() {
       dead = true;

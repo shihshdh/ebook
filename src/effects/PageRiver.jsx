@@ -1,22 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import { prefersReduced, seeded } from '../lib/motion';
-import { tier, canWebGL2, watchFps } from '../lib/perf';
+import { seeded } from '../lib/motion';
+import { useWebGL } from '../lib/perf';
 import { FPS_ACTIVE, FPS_IDLE, cappedRaf } from '../lib/frame';
 import { isLight } from '../lib/theme';
 import './PageRiver.css';
 
 export default function PageRiver({ className = '', style }) {
   const root = useRef(null), canvas = useRef(null);
-  const [quality, setQuality] = useState(tier), [live, setLive] = useState(false);
-  useEffect(() => {
-    const media = matchMedia('(prefers-reduced-motion: reduce)');
-    const change = () => setQuality(prefersReduced() ? 'low' : tier());
-    window.addEventListener('librarium:tier', change); media.addEventListener('change', change);
-    return () => { window.removeEventListener('librarium:tier', change); media.removeEventListener('change', change); };
-  }, []);
+  const [enabled] = useWebGL(canvas);
+  const [live, setLive] = useState(false);
   useEffect(() => {
     setLive(false);
-    if (quality === 'low' || prefersReduced() || !canWebGL2()) return;
+    if (!enabled) return;
     let disposed = false, cleanup = () => {};
     (async () => {
       const T = await import('three');
@@ -25,23 +20,23 @@ export default function PageRiver({ className = '', style }) {
       let renderer;
       try { renderer = new T.WebGLRenderer({ canvas: canvas.current, alpha: true, antialias: false, powerPreference: 'low-power' }); }
       catch { return; }
-      renderer.setPixelRatio(Math.min(devicePixelRatio || 1, quality === 'ultra' ? 2 : 1.5));
+      renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
       renderer.toneMapping = T.ACESFilmicToneMapping;
       const light = isLight();
-      const scene = new T.Scene(); scene.fog = new T.FogExp2(light ? '#f4efe6' : '#080706', light ? .06 : .085);
+      const scene = new T.Scene(); scene.fog = new T.FogExp2(light ? '#f6f8fb' : '#090b0f', light ? .06 : .085);
       const camera = new T.PerspectiveCamera(40, 1, .1, 50); camera.position.z = 12;
       const geometry = new T.BoxGeometry(.11, .17, .006);
-      const material = new T.MeshStandardMaterial({ color: '#e4d8bb', roughness: .84, metalness: .08 });
-      const count = ({ ultra: 5000, high: 3500, balanced: 1800 })[quality] || 1800;
+      const material = new T.MeshStandardMaterial({ color: '#eaf4ff', roughness: .84, metalness: .08 });
+      const count = 5000;
       const mesh = new T.InstancedMesh(geometry, material, count); mesh.instanceMatrix.setUsage(T.DynamicDrawUsage); mesh.frustumCulled = false; scene.add(mesh);
-      const lamp = new T.PointLight(light ? '#ffcf7a' : '#ffd69a', light ? 26 : 32, 6, 2); lamp.position.set(2, 0, 2);
-      scene.add(lamp, new T.AmbientLight(light ? '#fff6e6' : '#b9a78a', light ? 1.6 : .025));
-      if (light) { const sun = new T.DirectionalLight('#fff3dc', 1.1); sun.position.set(-3, 5, 6); scene.add(sun); }
+      const lamp = new T.PointLight(light ? '#deedff' : '#abcfff', light ? 26 : 32, 6, 2); lamp.position.set(2, 0, 2);
+      scene.add(lamp, new T.AmbientLight(light ? '#f1f7ff' : '#92a8c4', light ? 1.6 : .025));
+      if (light) { const sun = new T.DirectionalLight('#f2f8ff', 1.1); sun.position.set(-3, 5, 6); scene.add(sun); }
       const random = seeded(601), dummy = new T.Object3D(), color = new T.Color();
       const pages = Array.from({ length: count }, (_, i) => {
         mesh.setColorAt(i, color.set(light
-          ? (random() < .08 ? '#b8862f' : random() < .45 ? '#e2d3b3' : random() < .5 ? '#c9b48c' : '#a8936c')
-          : (random() < .065 ? '#c89b46' : random() < .5 ? '#f4e6c9' : '#b3a48b')));
+          ? (random() < .08 ? '#337acd' : random() < .45 ? '#d3e2f3' : random() < .5 ? '#98b5d4' : '#87a3c5')
+          : (random() < .065 ? '#568fd5' : random() < .5 ? '#c5ddfb' : '#8ba8c9')));
         return { u: random(), lane: (random() + random() - 1) * 2.4, z: (random() - .5) * 5, phase: random() * Math.PI * 2, scale: .45 + random() * 1.3, x: 0, y: 0, vx: 0, vy: 0, spin: 0, speed: 0 };
       });
       // 有人划过、纸页还在弹回时跟屏幕刷新率；只剩缓慢漂移时 60 帧（帧率见 lib/frame.js）
@@ -98,12 +93,10 @@ export default function PageRiver({ className = '', style }) {
       const input = el.parentElement || el;
       input.addEventListener('pointermove', move, { passive: true }); input.addEventListener('pointerdown', move, { passive: true }); input.addEventListener('pointerleave', leave); input.addEventListener('pointerup', leave); input.addEventListener('pointercancel', leave);
       document.addEventListener('visibilitychange', visibility);
-      const lost = e => { e.preventDefault(); stop(); setLive(false); };
-      canvas.current.addEventListener('webglcontextlost', lost);
-      resize(); setLive(true); watchFps();
-      cleanup = () => { stop(); clearTimeout(resizeTimer); observer.disconnect(); ro.disconnect(); document.removeEventListener('visibilitychange', visibility); input.removeEventListener('pointermove', move); input.removeEventListener('pointerdown', move); input.removeEventListener('pointerleave', leave); input.removeEventListener('pointerup', leave); input.removeEventListener('pointercancel', leave); renderer.domElement.removeEventListener('webglcontextlost', lost); mesh.dispose(); geometry.dispose(); material.dispose(); renderer.dispose(); };
+      resize(); setLive(true);
+      cleanup = () => { stop(); clearTimeout(resizeTimer); observer.disconnect(); ro.disconnect(); document.removeEventListener('visibilitychange', visibility); input.removeEventListener('pointermove', move); input.removeEventListener('pointerdown', move); input.removeEventListener('pointerleave', leave); input.removeEventListener('pointerup', leave); input.removeEventListener('pointercancel', leave); mesh.dispose(); geometry.dispose(); material.dispose(); renderer.dispose(); };
     })().catch(() => { if (!disposed) setLive(false); cleanup(); });
     return () => { disposed = true; cleanup(); };
-  }, [quality]);
+  }, [enabled]);
   return <div ref={root} className={`page-river ${className}`} style={style} aria-hidden="true"><div className={`page-river-still ${live ? 'is-hidden' : ''}`}>{Array.from({ length: 16 }, (_, i) => <i key={i} style={{ '--i': i }} />)}</div><canvas ref={canvas} className={live ? 'is-live' : ''} /></div>;
 }

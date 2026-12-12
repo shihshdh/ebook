@@ -6,14 +6,15 @@
 //   取图：只取当前位置前后几张（条漫按离屏幕的远近、翻页按往后几张），离开缓冲窗口的放掉——一话一两百张全留着手机吃不消；
 //         放掉的图记着宽高比，占位不塌，滚回来再取
 //   进度：翻到哪记到哪（lib：comic:progress），从详情「继续看」、漫画页「最近在看」接着看
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, PureComponent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import FeedbackButton from '../components/FeedbackButton.jsx';
 import Icon from '../components/Icon.jsx';
 import { haptic, onBackButton, mobileUI, isIOS, setImmersive } from '../lib/native.js';
 import { readerBuffer } from '../comic/reader-buffer.js';
 import { acctKey } from '../lib/accounts.js';
 import { useComicSources } from '../comic/sources.js';
-import { comicDetails, chaptersOf, chapterImages, prefetchChapter, pageURL, getProgress, saveProgress, readPath } from '../comic/library.js';
+import { comicDetails, chaptersOf, chapterImages, prefetchChapter, chapterPageLoader, getProgress, saveProgress, readPath } from '../comic/library.js';
 import { ensureComicShelf, comicShelfProgress, persistComicProgress } from '../comic/shelf.js';
 import '../styles/comic.css';
 import '../styles/reader.css';
@@ -60,13 +61,46 @@ async function preparedPage(url, signal, decode) {
 const ComicScrollPage = memo(function ComicScrollPage({ index, entry, ratio, ratios, onRetry }) {
   return <div className={`cr-page ${entry?.url ? 'is-loaded' : ratio ? 'has-ratio' : ''}`} data-page={index} style={ratio ? { aspectRatio: `1 / ${ratio}` } : undefined}>
     {entry?.url ? <img src={entry.url} decoding="async" width={entry.width} height={entry.height} alt={`第 ${index + 1} 张`} draggable="false" onLoad={e => { const im = e.currentTarget; if (im.naturalWidth) ratios.current[index] = im.naturalHeight / im.naturalWidth; }} />
-      : entry?.error ? <button className="cr-ph is-error" onClick={e => { e.stopPropagation(); onRetry(index); }}>第 {index + 1} 张没取到（{entry.error}）· 点一下重试</button>
+      : entry?.error ? <button className="cr-ph is-error" onClick={e => { e.stopPropagation(); onRetry(index, entry); }}>第 {index + 1} 张没取到（{entry.error}）· {entry.reopen ? '重新打开本话' : '点一下重试'}</button>
       : <span className="cr-ph num">{index + 1}</span>}
   </div>;
 });
-const ComicStrip = memo(function ComicStrip({ images, pages, ratios, onRetry }) {
-  return images.map((_, i) => <ComicScrollPage key={i} index={i} entry={pages[i]} ratio={ratios.current[i]} ratios={ratios} onRetry={onRetry} />);
-});
+class ComicStrip extends PureComponent {
+  getSnapshotBeforeUpdate(previous) {
+    const { images, pages, scroller } = this.props;
+    const root = scroller.current;
+    if (!root || images !== previous.images) return null;
+    let middle;
+    // Numeric page keys follow document order. Hold the sibling after the last
+    // changed row above the reading position, which can also be the chapter end.
+    for (const [i, page] of Object.entries(pages).reverse()) {
+      if (!page.width || previous.pages[i]?.width) continue;
+      const row = root.children[i];
+      const ratio = `1 / ${page.height / page.width}`;
+      if (!row || (!previous.pages[i]?.error && row.style.aspectRatio === ratio)) continue;
+      if (middle === undefined) {
+        if (root.scrollTop <= 0) return null;
+        const rect = root.getBoundingClientRect();
+        middle = rect.top + rect.height / 2;
+      }
+      if (row.getBoundingClientRect().bottom > middle) continue;
+      const anchor = row.nextElementSibling;
+      return anchor ? { anchor, top: anchor.getBoundingClientRect().top } : null;
+    }
+    return null;
+  }
+
+  componentDidUpdate(previousProps, previousState, snapshot) {
+    if (!snapshot) return;
+    const delta = snapshot.anchor.getBoundingClientRect().top - snapshot.top;
+    if (delta) this.props.scroller.current.scrollTop += delta;
+  }
+
+  render() {
+    const { images, pages, ratios, onRetry } = this.props;
+    return images.map((_, i) => <ComicScrollPage key={i} index={i} entry={pages[i]} ratio={ratios.current[i]} ratios={ratios} onRetry={onRetry} />);
+  }
+}
 
 export default function ComicReader() {
   const { sourceId = '', comicId = '', index = '0' } = useParams();
@@ -98,6 +132,7 @@ export default function ComicReader() {
   const [images, setImages] = useState(null);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
+  const lastRetry = useRef(0);
   const [pages, setPages] = useState({});     // 第几张 → { url } | { error }
   const ratios = useRef({});                    // 第几张 → 高 / 宽（放掉的图占位用）
   const [cur, setCur] = useState(0);
@@ -132,7 +167,11 @@ export default function ComicReader() {
   const releaseCarry = () => { carryRef.current.forEach(p => URL.revokeObjectURL(p.url)); carryRef.current = []; };
   useEffect(() => () => releaseCarry(), []);
   useEffect(() => {
-    if (paintedCurrent && carryRef.current.length && carryTarget.current === `${id}:${at}` && loadedKey.current === carryTarget.current && pages[displayed]?.url) { releaseCarry(); setCarry([]); }
+    // 预热命中时，新话的数据可能先于旧画面的卸载到达。等新图真正可见再交接。
+    if (paintedCurrent && carryRef.current.length && carryTarget.current === `${id}:${at}` &&
+        loadedKey.current === carryTarget.current && !carryRef.current.some(p => p.url === displayedURL)) {
+      releaseCarry(); setCarry([]);
+    }
   }, [displayed, displayedURL, images, id, at]);
   const direction = useRef(1);
   const previousCur = useRef(0);
@@ -149,21 +188,30 @@ export default function ComicReader() {
   // 详情（章节表）→ 这一话的图片地址
   useEffect(() => {
     let alive = true;
+    const refresh = lastRetry.current !== retry;
+    lastRetry.current = retry;
     flushProgress(); loadedKey.current = '';
     // 上一话的图：没取完的中止，取到的放掉
     buffer.current?.destroy(); buffer.current = null;
     setError(''); setImages(null); setPages({}); setDisplayed(null); setDisplayedURL(''); ratios.current = {}; direction.current = 1;
     (async () => {
-      const d = await comicDetails(sourceId, comicId);
-      if (!alive) return;
-      await ensureComicShelf({ sourceId, sourceName, comicId, title: state?.title || d.title || '', cover: d.cover || state?.cover || '' });
+      const d = await comicDetails(sourceId, comicId, { refresh });
       if (!alive) return;
       setDetails(d);
       const list = chaptersOf(d), c = list[at];
+      // 旧目录里的章号可能已经失效。目录重新排序时仍然打开用户原来选的那话。
+      if (refresh && chapter && chapter.id !== c?.id) {
+        const moved = list.findIndex(item => item.id === chapter.id);
+        if (moved >= 0) {
+          nav(readPath(sourceId, comicId, moved), { replace: true, state });
+          return;
+        }
+      }
       if (!c) throw new Error('没有这一话');
-      const urls = await chapterImages(sourceId, comicId, c.id);
+      ensureComicShelf({ sourceId, sourceName, comicId, title: state?.title || d.title || '', cover: d.cover || state?.cover || '' })
+        .catch(() => { if (alive) setToast('未能加入书架，仍可继续阅读'); });
+      const urls = await chapterImages(sourceId, comicId, c.id, { refresh });
       if (!alive) return;
-      if (!urls.length) throw new Error('这一话没有图片（可能只在官方平台上）');
       // 停在哪：明确要的（上一话翻回来是最后一张）> 进度里记的同一话 > 第一张
       const saved = await getProgress(sourceId, comicId);
       if (!alive) return;
@@ -194,9 +242,10 @@ export default function ComicReader() {
       publishFrame = 0;
       if (loadedKey.current === `${id}:${at}`) setPages(latestPages);
     };
+    const loadPage = chapterPageLoader(sourceId, comicId, epId, images, indices => pool.forgetErrors(indices));
     const pool = readerBuffer({ length: images.length, ahead: AHEAD,
       load: async (i, { signal, front }) => {
-        const url = await pageURL(sourceId, images[i], { comicId, epId, signal, front });
+        const url = await loadPage(i, { signal, front });
         try { return await preparedPage(url, signal, front || Math.abs(i - curRef.current) <= 1); }
         catch (error) { URL.revokeObjectURL(url); throw error; }
       },
@@ -218,7 +267,14 @@ export default function ComicReader() {
     const pin = !paintedCurrent ? [] : [displayed, ...(spread ? [displayed + 1] : [])];
     if (loadedKey.current === `${id}:${at}`) buffer.current?.window(cur, { pin, reverse: direction.current < 0 });
   }, [cur, images, displayed, displayedURL, spread, id, at]);
-  const again = useCallback(i => buffer.current?.retry(i), []);
+  const again = useCallback((i, entry) => {
+    if (entry?.reopen) setRetry(n => n + 1);
+    else buffer.current?.retry(i);
+  }, []);
+  const secondMissing = spread && cur + 1 < images?.length && !pages[cur + 1]?.url;
+  const waiting = !paintedCurrent || displayed !== cur || !images || secondMissing;
+  const pendingPage = !currentReady || !secondMissing ? cur : cur + 1;
+  const failedPage = pages[cur]?.error ? cur : secondMissing && pages[cur + 1]?.error ? cur + 1 : null;
 
   // Keep the last painted page until all images of the next spread have loaded.
   // Stable image nodes prevent a decoded page being replaced by a blank <img>.
@@ -266,14 +322,14 @@ export default function ComicReader() {
 
   // ---------- 翻章 ----------
   const go = useCallback((i, page = 0) => {
-    if (i < 0 || i >= chapters.length) return;
+    if (i < 0 || i >= chapters.length || i === at) return;
     if (!scrollMode && paintedCurrent) {
-      const outgoing = [displayed, ...(spread ? [displayed + 1] : [])].map(n => buffer.current?.detach(n)).filter(Boolean);
+      const outgoing = [displayed, ...(spread ? [displayed + 1] : [])].map(n => buffer.current?.detach(n) || pages[n]).filter(page => page?.url);
       if (outgoing.length) { releaseCarry(); carryRef.current = outgoing; setCarry(outgoing); }
     }
     if (carryRef.current.length) carryTarget.current = `${id}:${i}`;
     nav(readPath(sourceId, comicId, i), { replace: true, state: { title, cover, page, at: Date.now() } });
-  }, [chapters.length, nav, sourceId, comicId, title, cover, scrollMode, displayed, displayedURL, spread, id]);
+  }, [at, chapters.length, nav, sourceId, comicId, title, cover, scrollMode, displayed, displayedURL, spread, id, pages]);
   const leave = useCallback(() => (window.history.state?.idx > 0 ? nav(-1) : nav('/explore?kind=comic', { replace: true })), [nav]);
 
   // ---------- 翻页 ----------
@@ -298,12 +354,13 @@ export default function ComicReader() {
     else if (chrome) setChrome(false);
     else leave();
   }, [panel, chrome, leave]);
-  useEffect(() => onBackButton(() => { escape(); return true; }), [escape]);
+  useEffect(() => onBackButton(() => { if (document.documentElement.classList.contains('feedback-open')) return false; escape(); return true; }), [escape]);
   useEffect(() => {
     const onKey = e => {
-      if (e.target?.closest?.('input, select, textarea')) return;
+      if (document.documentElement.classList.contains('feedback-open') || e.target?.closest?.('input, select, textarea')) return;
       stamp();
       if (e.key === 'Escape') { e.preventDefault(); escape(); }
+      else if (e.target?.closest?.('button, a, [role="tab"]') && e.key === ' ') return;
       else if (e.key.toLowerCase() === 't') { setChrome(true); setPanel(p => p === 'toc' ? '' : 'toc'); }
       else if (e.key.toLowerCase() === 'b') toggleBookmark();
       else if (e.key === '[') go(at - 1);
@@ -321,25 +378,96 @@ export default function ComicReader() {
     if (x > .33 && x < .67) { setPanel(''); setChrome(c => !c); return; }
     flip((x < .33) === prefs.rtl ? 1 : -1);
   };
+  // 拖动只移动已上屏的这一张和已就绪的相邻节点。松手仍由 flip / showPrepared 负责换页与进度。
+  const slide = useRef(null);
+  const clearSlide = () => {
+    const pair = slide.current;
+    if (!pair) return;
+    slide.current = null;
+    clearTimeout(pair.timer);
+    pair.anims?.forEach(a => a.cancel());
+    for (const frame of pair.frames) {
+      frame.style.transform = '';
+      frame.style.visibility = '';
+    }
+  };
+  useEffect(() => () => { gesture.current = null; clearSlide(); }, [images, scrollMode, spread, prefs.rtl]);
+  const settleSlide = direction => {
+    const pair = slide.current;
+    if (!pair || pair.anims) return;
+    if ((direction && pair.direction !== direction) || !pair.frames[0].animate ||
+        matchMedia('(prefers-reduced-motion: reduce)').matches) { clearSlide(); return; }
+    // 与文字阅读器一致，过页 300ms，未翻过时回弹 350ms。新手势可随时接管。
+    const duration = direction ? 300 : 350;
+    const target = direction ? -pair.offset : 0;
+    pair.anims = pair.frames.map((frame, i) => frame.animate([
+      { transform: frame.style.transform },
+      { transform: `translate3d(${target + i * pair.offset}px,0,0)` },
+    ], { duration, easing: 'cubic-bezier(.16,1,.3,1)', fill: 'forwards' }));
+    const done = () => { if (slide.current === pair) clearSlide(); };
+    pair.anims[0].onfinish = done;
+    pair.timer = setTimeout(done, duration + 100);
+  };
+  const onTouchCancel = () => {
+    gesture.current = null; suppressTap.current = Date.now() + 700;
+    settleSlide(0);
+  };
   const onTouchStart = e => {
-    if (e.touches.length !== 1) { gesture.current = null; suppressTap.current = Date.now() + 700; return; }
+    if (e.touches.length !== 1) { onTouchCancel(); return; }
+    clearSlide();
+    if (e.target.closest('button')) { onTouchCancel(); return; }
+    const quickTap = suppressTap.current > Date.now();
+    suppressTap.current = 0;
     const { clientX: x, clientY: y } = e.touches[0];
-    gesture.current = { x, y, track: [[x, e.timeStamp]] };
+    const follow = !scrollMode && !spread && paintedCurrent && displayed === cur &&
+      !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    gesture.current = { x, y, quickTap, start: e.timeStamp, track: [[x, e.timeStamp]], width: follow ? stage.current?.clientWidth : 0, page: cur };
   };
   const onTouchMove = e => {
     const g = gesture.current;
-    if (!g || e.touches.length !== 1) { gesture.current = null; return; }
-    g.track.push([e.touches[0].clientX, e.timeStamp]);
+    if (!g) return;
+    if (e.touches.length !== 1) { onTouchCancel(); return; }
+    const { clientX: x, clientY: y } = e.touches[0], dx = x - g.x;
+    if (Math.max(Math.abs(dx), Math.abs(y - g.y)) > 8) g.moved = true;
+    g.track.push([x, e.timeStamp]);
     g.track = g.track.filter(([, t]) => e.timeStamp - t <= 150);
+    if (!g.width || !stage.current || g.page !== cur || displayed !== cur) return;
+    if (!g.horizontal && Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(y - g.y) * 1.3) g.horizontal = true;
+    if (!g.horizontal) return;
+    const direction = -Math.sign(dx);
+    if (slide.current?.direction !== direction) clearSlide();
+    if (!direction) return;
+    if (!slide.current) {
+      const neighbor = cur + (prefs.rtl ? -direction : direction);
+      const im = stage.current.querySelector(`[data-image="${neighbor}"]`);
+      const current = stage.current.querySelector('.cr-frame.is-visible');
+      if (!current || !im?.complete || !im.naturalWidth || im.src !== pages[neighbor]?.url) return;
+      slide.current = { direction, offset: direction * g.width, frames: [current, im.parentElement] };
+    }
+    const pair = slide.current;
+    const shift = Math.max(-g.width, Math.min(g.width, dx));
+    pair.frames.forEach((frame, i) => {
+      frame.style.visibility = 'visible';
+      frame.style.transform = `translate3d(${shift + i * pair.offset}px,0,0)`;
+    });
   };
   const onTouchEnd = e => {
     const g = gesture.current; gesture.current = null;
     if (!g) return;
     const { clientX: x, clientY: y } = e.changedTouches[0], dx = x - g.x, dy = y - g.y;
-    if (Math.max(Math.abs(dx), Math.abs(dy)) > 8) suppressTap.current = Date.now() + 500;
-    if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy) * 1.3) {
-      const d = swipeDir(dx, g.track, x, e.timeStamp); if (d) flip(prefs.rtl ? -d : d);
-    } else if (dy >= 72 && g.y < 100 && (!scrollMode || scroller.current?.scrollTop === 0)) toggleBookmark();
+    const moved = g.moved || Math.max(Math.abs(dx), Math.abs(dy)) > 8;
+    // 连翻时浏览器可能吞掉紧接滑动的 click。短点按在松手时处理，过滤随后合成的重复 click。
+    if (g.quickTap && !moved && !scrollMode && !spread && e.timeStamp - g.start < 400) {
+      onTap({ clientX: x, target: e.target });
+      suppressTap.current = Date.now() + 500;
+      return;
+    }
+    if (moved) suppressTap.current = Date.now() + 500;
+    const horizontal = Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy) * 1.3;
+    const d = horizontal ? swipeDir(dx, g.track, x, e.timeStamp) : 0;
+    settleSlide(d);
+    if (d) flip(prefs.rtl ? -d : d);
+    else if (!horizontal && !g.horizontal && dy >= 72 && g.y < 100 && (!scrollMode || scroller.current?.scrollTop === 0)) toggleBookmark();
   };
 
   // 翻页模式：滚轮也翻（一下一页，连着滚不连翻）
@@ -358,6 +486,7 @@ export default function ComicReader() {
   const next = chapters[at + 1];
   const staged = new Map(carry.map((p, i) => [p.url, { ...p, i: null, visible: !paintedCurrent, second: carry.length > 1 && i === 1 }]));
   const stagedIndices = new Set([displayed, ...(spread && displayed != null ? [displayed + 1] : []), cur, cur + 1, ...(spread ? [cur + 2] : [])]);
+  if (touchUI && !scrollMode && !spread) stagedIndices.add(cur - 1);
   for (const i of stagedIndices) {
     if (i == null || i < 0 || i >= (images?.length || 0) || !pages[i]?.url) continue;
     if (staged.has(pages[i].url) && !paintedCurrent) continue;
@@ -366,10 +495,10 @@ export default function ComicReader() {
   }
 
   const tabs = [{ id: 'toc', label: '目录', icon: 'grid' }, { id: 'progress', label: '进度', icon: 'explore' }, { id: 'marks', label: '书签', icon: 'copy' }, { id: 'mode', label: '阅读方式', icon: 'book' }, { id: 'theme', label: '纸张', icon: 'sparkle' }];
-  const progressBar = <div className="rd-progress"><span className="num">{images ? `${cur + 1} / ${images.length}` : '—'}</span><div className="rd-slider"><div className="rd-track"><i style={{ width: `${cur / Math.max(1, (images?.length || 1) - 1) * 100}%` }} /></div>
+  const progressBar = <div className="rd-progress"><span className="num">{images ? `${cur + 1} / ${images.length}` : '—'}</span><div className="rd-slider"><div className="rd-track"><i style={{ width: `${(scrub ?? cur) / Math.max(1, (images?.length || 1) - 1) * 100}%` }} /></div>
     {scrub != null && <span className="rd-bubble glass" style={{ left: `${scrub / Math.max(1, (images?.length || 1) - 1) * 100}%` }}><b>第 {scrub + 1} 张</b><span>{chapter?.title}</span></span>}
     <input type="range" min="0" max={Math.max(0, (images?.length || 1) - 1)} value={scrub ?? cur} aria-label="本话进度" disabled={!images}
-      onChange={e => { const n = +e.target.value; setScrub(n); jump(n); }} onPointerUp={() => setScrub(null)} onBlur={() => setScrub(null)} onKeyUp={() => setScrub(null)} />
+      onChange={e => { const n = +e.target.value; setScrub(n); jump(n); }} onPointerUp={() => setScrub(null)} onPointerCancel={() => setScrub(null)} onBlur={() => setScrub(null)} onKeyUp={() => setScrub(null)} />
   </div></div>;
   return (
     <main className={`reader2 comic-reader2 ${touchUI ? 'is-touch' : 'is-desk'} ${chrome ? 'is-open' : ''} ${sidebar ? 'toc-open' : ''} ${sidebar && pinned ? 'has-sidebar' : ''} mode-${scrollMode ? 'scrolled' : 'paginated'}`}
@@ -377,12 +506,13 @@ export default function ComicReader() {
       onPointerDown={stamp} onWheel={stamp} onPointerMove={e => { if (!touchUI && (e.clientY < 45 || e.clientY > innerHeight - 55)) setChrome(true); }}>
       <div className="rd-stage">
         <div className="rd-ambient rd-ambient-top">{chapter?.title || title}</div>
-        <div className="cr-scroll" ref={scroller} onClick={onTap} onWheel={onWheel} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={() => { gesture.current = null; }}>
+        <div className="cr-scroll" ref={scroller} onClick={onTap} onWheel={onWheel} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchCancel}>
         {error && (
           <div className="cr-message is-error">
             <p>{error}</p>
             <div className="cr-message-actions">
               <button className="btn sm" onClick={(e) => { e.stopPropagation(); setRetry(n => n + 1); }}><Icon name="refresh" size={15} />再试一次</button>
+              <FeedbackButton category="漫画源" label="反馈问题" className="btn btn-ghost sm" />
               {next && <button className="btn btn-ghost sm" onClick={(e) => { e.stopPropagation(); go(at + 1); }}>下一话</button>}
             </div>
           </div>
@@ -390,19 +520,21 @@ export default function ComicReader() {
         {!error && !images && !carry.length && <div className="cr-message"><p>正在打开{chapter ? `「${chapter.title}」` : ''}…</p></div>}
         {images && scrollMode && (
           <>
-            <ComicStrip images={images} pages={pages} ratios={ratios} onRetry={again} />
+            <ComicStrip images={images} pages={pages} ratios={ratios} onRetry={again} scroller={scroller} />
             <div className="cr-end">
               <p>{chapter?.title} 完</p>
               {next ? <button className="btn btn-gold" onClick={(e) => { e.stopPropagation(); go(at + 1); }}>下一话：{next.title}</button> : <p className="muted">已经是最后一话</p>}
             </div>
           </>
         )}
-        {(images || carry.length > 0) && !scrollMode && <div ref={stage} className={`cr-stage cr-buffered ${spread ? 'is-spread' : ''}`} aria-busy={!paintedCurrent || displayed !== cur || !images}>
+        {(images || carry.length > 0) && !scrollMode && <div ref={stage} className={`cr-stage cr-buffered ${spread ? 'is-spread' : ''}`} aria-busy={waiting && failedPage == null && !error}>
           {[...staged.values()].map(p => <div key={p.url} className={`cr-frame ${p.visible ? 'is-visible' : ''}`} aria-hidden={!p.visible} style={{ width: spread ? '50%' : '100%', left: spread && (p.second !== prefs.rtl) ? '50%' : 0 }}>
             <img data-image={p.i ?? undefined} src={p.url} decoding="async" width={p.width} height={p.height} alt={p.i == null ? '上一话末页' : `第 ${p.i + 1} 张`} draggable="false" onLoad={showPrepared} />
           </div>)}
-          {(!paintedCurrent || displayed !== cur || !images) && <div className={`cr-page-status ${paintedCurrent || carry.length ? 'over-page' : ''}`} role="status">
-            {pages[cur]?.error || (spread && pages[cur + 1]?.error) ? <button className="cr-ph is-error" onClick={e => { e.stopPropagation(); again(pages[cur]?.error ? cur : cur + 1); }}>第 {cur + 1} 张加载失败 · 点一下重试</button> : <span>{images ? `正在准备第 ${cur + 1} 张…` : '正在准备章节…'}</span>}
+          {waiting && !error && <div className={`cr-page-status ${paintedCurrent || carry.length ? 'over-page' : ''}`} role="status">
+            {failedPage != null ? <button className="cr-ph is-error" onClick={e => { e.stopPropagation(); again(failedPage, pages[failedPage]); }}>
+              {pages[failedPage].reopen ? pages[failedPage].error + ' · 重新打开本话' : '第 ' + (failedPage + 1) + ' 张加载失败 · 点一下重试'}
+            </button> : <span>{images ? `正在准备第 ${pendingPage + 1} 张…` : '正在准备章节…'}</span>}
           </div>}
         </div>}
       </div>
@@ -426,7 +558,7 @@ export default function ComicReader() {
         {panel === 'toc' && <><div className="rd-panel-sub">共 {chapters.length} 话</div><ol className="rd-toc">{chapters.map((c, i) => <li key={i} className={`${i === at ? 'is-current' : ''} ${i < at ? 'is-read' : ''}`}><button onClick={() => { go(i); if (!pinned || touchUI) setPanel(''); }}>{c.title}</button></li>)}</ol></>}
         {panel === 'progress' && <div className="rd-progress-panel"><p className="rd-now serif">{chapter?.title}</p>{progressBar}<div className="rd-row"><button className="rd-btn" disabled={at <= 0} onClick={() => go(at - 1)}>上一话</button><button className="rd-btn" onClick={() => flip(-1)}>上一张</button><button className="rd-btn" onClick={() => flip(1)}>下一张</button><button className="rd-btn" disabled={!next} onClick={() => go(at + 1)}>下一话</button></div></div>}
         {panel === 'marks' && <><button className="rd-btn" onClick={toggleBookmark}>{bookmarked ? '移除本页书签' : '＋ 本页书签'}</button><ol className="rd-toc rd-notes">{marks.map(m => <li key={m.ref} className="rd-mark"><button onClick={() => { const [i, p] = m.ref.split(':').map(Number); if (i === at) jump(p); else go(i, p); setPanel(''); }}>{m.label}<small>{new Date(m.createdAt).toLocaleDateString()}</small></button><button className="rd-btn" aria-label="删除书签" onClick={async () => setMarks(await removeBookmark(id, m.ref))}><Icon name="close" size={16} /></button></li>)}</ol>{!marks.length && <p className="rd-empty">点右上角丝带，记下这一张。</p>}</>}
-        {panel === 'mode' && <div className="rd-settings"><label>阅读方式</label><LiquidTabs value={prefs.mode} onChange={v => { if (v) { startAt.current = cur; setPrefs({ mode: v }); } }} items={[{ id: 'scroll', label: '上下条漫' }, { id: 'page', label: '左右翻页' }]} /><label>阅读方向</label><LiquidTabs value={prefs.rtl ? 'rtl' : 'ltr'} onChange={v => v && setPrefs({ rtl: v === 'rtl' })} items={[{ id: 'ltr', label: '从左往右' }, { id: 'rtl', label: '从右往左' }]} /><label>宽屏翻页</label><LiquidTabs value={prefs.spread ? 'double' : 'single'} onChange={v => v && setPrefs({ spread: v === 'double' })} items={[{ id: 'single', label: '单页' }, { id: 'double', label: '双页' }]} /></div>}
+        {panel === 'mode' && <div className="rd-settings"><label>页面布局</label><LiquidTabs value={prefs.mode} onChange={v => { if (v) { startAt.current = cur; setPrefs({ mode: v }); } }} items={[{ id: 'scroll', label: '上下条漫' }, { id: 'page', label: '左右翻页' }]} /><label>阅读方向</label><LiquidTabs value={prefs.rtl ? 'rtl' : 'ltr'} onChange={v => v && setPrefs({ rtl: v === 'rtl' })} items={[{ id: 'ltr', label: '从左往右' }, { id: 'rtl', label: '从右往左' }]} /><label>宽屏翻页</label><LiquidTabs value={prefs.spread ? 'double' : 'single'} onChange={v => v && setPrefs({ spread: v === 'double' })} items={[{ id: 'single', label: '单页' }, { id: 'double', label: '双页' }]} /></div>}
         {panel === 'theme' && <div className="rd-settings"><label>纸张</label><div className="rd-papers">{Object.entries(READER_THEMES).map(([key, t]) => <button key={key} className={prefs.theme === key ? 'on' : ''} aria-pressed={prefs.theme === key} style={{ background: t.page, color: t.text }} onClick={() => setPrefs({ theme: key })}><span className="rd-paper-lines" /><b>{t.label}</b></button>)}</div></div>}
       </section>}
       {toast && <div className="rd-toast glass" role="status">{toast}</div>}

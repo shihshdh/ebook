@@ -1,0 +1,171 @@
+/** node scripts/perf/home-quality-check.mjs — offline Home regression, including mobile materials. */
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { existsSync, mkdirSync } from 'node:fs';
+import { createServer } from 'vite';
+
+const require = createRequire(import.meta.url);
+const bundled = join(homedir(), '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || (existsSync(bundled) ? bundled : 'playwright'));
+const installedChrome = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const output = 'release/verification/home-quality';
+mkdirSync(output, { recursive: true });
+const ids = ['1779', '3027', '2353', '3111', '2032', '3110', '2906', '2607', '2554', '2214', '2177'];
+const catalog = {
+  1779: ['三日间的幸福', '三秋缒'], 3027: ['通往夏天的隧道，再见的出口', '八目迷'],
+  2353: ['薇尔莉特·伊芙加登', '晓佳奈'], 3111: ['即使，这份恋情今晚就会从世界上消失', '一条岬'],
+  2032: ['我想吃掉你的胰脏', '住野夜'], 3110: ['春夏秋冬代行者', '晓佳奈'],
+  2906: ['Unnamed Memory', '古宫九时'], 2607: ['你的故事', '三秋缒'],
+  2554: ['Hello,Hello and Hello', '叶月文'], 2214: ['恋爱寄生虫', '三秋缒'], 2177: ['言叶之庭', '新海诚']
+};
+const books = ids.map(aid => ({
+  id: 'mojimoon:' + aid, aid, source: 'mojimoon', title: catalog[aid][0], author: catalog[aid][1],
+  publisher: '日本文学', description: aid === '2214'
+    ? '高坂习惯独居，佐薙总戴着耳机。两个都不擅长与人相处的人，约好一起练习如何走进人群。'
+    : '单行本 · 全一卷',
+  tags: ['青春', '幻想'], downloads: [{ kind: 'illustrated', volumes: [] }], illustrated: true,
+  animated: ['2353', '2032', '2906', '2177'].includes(aid), status: '已完结', updated: '2026-12-11'
+}));
+const registry = 'const books=' + JSON.stringify(books) + '; export const enabledPlugins=()=>[{id:"legado",kind:"remote"},{id:"mojimoon",kind:"catalog",load:async()=>({books,fetchedAt:0})}];';
+const covers = 'const available=' + JSON.stringify(ids.filter(id => existsSync('public/covers/featured/' + id + '.webp'))) + '; export const prioritizeVisibleCovers=()=>{}; export const useCover=(b)=>({url:"/covers/featured/"+(available.includes(b.aid)?b.aid:"1779")+".webp",real:true,onError:()=>{}});';
+const cases = [
+  ['desktop', 1366, 900, false, 'light'], ['iphone', 402, 874, true, 'light'],
+  ['android', 360, 800, true, 'dark'], ['small', 320, 740, true, 'light'], ['landscape', 844, 390, true, 'dark']
+];
+
+let browser;
+const server = await createServer({ cacheDir: 'node_modules/.vite-home-quality', server: { host: '127.0.0.1', port: 0, hmr: false } });
+try {
+  await server.listen();
+  const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
+  browser = await chromium.launch({
+    headless: true, executablePath: process.env.CHROME_PATH || (existsSync(installedChrome) ? installedChrome : undefined),
+    args: ['--enable-unsafe-swiftshader']
+  });
+  for (const [name, width, height, mobile, theme] of cases) {
+    const initiallyReduced = name === 'small';
+    const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: mobile ? 3 : 1,
+      isMobile: mobile, hasTouch: mobile, reducedMotion: initiallyReduced ? 'reduce' : 'no-preference', colorScheme: theme });
+    const page = await ctx.newPage();
+    const errors = [], external = [];
+    page.on('pageerror', e => { errors.push(e.message); console.error(name, e.message); });
+    await ctx.route('**/*', route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin) {
+        if (url.hostname === 'fonts.loli.net') return route.fulfill({ contentType: 'text/css', body: '' });
+        external.push(url.href);
+        return route.abort();
+      }
+      const js = body => route.fulfill({ contentType: 'text/javascript', body });
+      if (url.pathname === '/src/plugins/registry.js') return js(registry);
+      if (url.pathname === '/src/lib/legado.js') return js('export const useSources = () => Array(3).fill({enabled:true});');
+      if (url.pathname === '/src/comic/sources.js') return js('export const comicSupported=true, useComicSources=()=>[{enabled:true},{enabled:false}];');
+      if (url.pathname === '/src/lib/covers.js') return js(covers);
+      if (url.pathname === '/home-quality-test') return route.fulfill({ contentType: 'text/html',
+        body: '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/scripts/perf/home-quality.fixture.jsx"></script>' });
+      return route.continue();
+    });
+    await ctx.addInitScript(({ mobile, theme }) => {
+      localStorage.setItem('librarium.theme', theme);
+      localStorage.setItem('librarium.tier.learned', JSON.stringify({ gpu: '', tier: 'low' }));
+      Object.defineProperty(navigator, 'connection', { value: { saveData: true } });
+      Object.defineProperty(navigator, 'getBattery', { value: async () => ({ charging: false, level: .01, addEventListener() {} }) });
+      // Same DOM attributes as src/main.jsx, before Home's first render.
+      window.__homeFixture = { mobile, theme };
+    }, { mobile, theme });
+    try {
+      await page.goto(origin + '/home-quality-test');
+      await page.waitForSelector('.pick-cover img');
+      if (initiallyReduced) {
+        await page.waitForSelector('.hero-river canvas:not(.is-live)', { state: 'attached' });
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
+      }
+      await page.waitForSelector('.hero-river canvas.is-live', { timeout: 8000 });
+      await page.waitForLoadState('networkidle');
+      await page.waitForFunction(() => ['.hero-river canvas', '.pick', '.pick-body', '.hero-cta'].every(
+        selector => getComputedStyle(document.querySelector(selector)).opacity === '1'));
+      await page.locator('.pick[data-glass-ready]').waitFor({ timeout: 12000 });
+      await page.locator('.hero-cta .btn-gold[data-glass-ready]').waitFor({ timeout: 12000 });
+      await page.locator(mobile ? '.lg-tabbar' : '.topnav').waitFor();
+      const metrics = await page.evaluate(() => {
+        const river = document.querySelector('.hero-river canvas');
+        const pick = document.querySelector('.pick');
+        const foreground = getComputedStyle(document.querySelector('.hero-cta .btn-gold')).color;
+        const rgb = s => s.match(/[\d.]+/g).map(Number);
+        const lum = c => c.slice(0,3).map(v => v / 255).map(n => n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4)
+          .reduce((v,c,i) => v + c * [.2126,.7152,.0722][i], 0);
+        const canvas = document.querySelector('.hero-cta .btn-gold canvas'), r = canvas.getBoundingClientRect();
+        const btn = canvas.parentNode.getBoundingClientRect();
+        const color = canvas.getContext('2d').getImageData((btn.x + btn.width / 2 - r.x) * canvas.width / r.width,
+          (btn.y + btn.height / 2 - r.y) * canvas.height / r.height, 1, 1).data;
+        const a = lum(rgb(foreground)), b = lum(Array.from(color));
+        const contrast = ((Math.max(a,b)+.05)/(Math.min(a,b)+.05)).toFixed(2);
+        const title = getComputedStyle(document.querySelector('.hero-title'));
+        return { contrast, pixelRatio: river.width / river.clientWidth, glass: document.querySelectorAll('.hero [data-glass-ready]').length, title: title.fontFamily,
+          overflow: document.documentElement.scrollWidth > innerWidth + 1 };
+      });
+      assert(+metrics.contrast >= 4.5, name + ' button contrast ' + metrics.contrast);
+      assert.equal(metrics.pixelRatio, mobile ? 2 : 1, name);
+      assert.equal(metrics.glass, 4, name);
+      assert.match(metrics.title, /Noto Serif|Songti/i, name);
+      assert.equal(metrics.overflow, false, name);
+      await page.screenshot({ path: output + '/' + name + '.png', scale: 'css' });
+      if (name === 'desktop') {
+        const link = page.locator('.topnav a[href="/shelf"]');
+        const bounds = await link.boundingBox();
+        await page.mouse.move(bounds.x + 12, bounds.y + 15);
+        await page.mouse.down();
+        await page.locator('.topnav[data-glass-moving]').waitFor({ timeout: 4500 });
+        await page.mouse.up();
+        await page.locator('.topnav a.active[href="/shelf"]').waitFor();
+        await page.locator('.topnav a[href="/"]').click();
+        await page.locator('.topnav a.active[href="/"]').waitFor();
+      }
+      const title = page.locator('.hero-title');
+      const initial = await title.innerText();
+      const cover = await page.locator('.pick-cover').boundingBox();
+      await page.mouse.move(cover.x + 60, cover.y + 60);
+      await page.mouse.down();
+      await page.mouse.move(cover.x - 21, cover.y + 60, { steps: 6 });
+      await page.mouse.up();
+      assert.notEqual(await title.innerText(), initial);
+      await page.getByRole('button', { name: '上一本', exact: true }).click();
+      assert.equal(await title.innerText(), initial);
+      if (mobile) {
+        await page.evaluate(() => document.documentElement.classList.add('a11y-solid'));
+        await page.locator('.pick:not([data-glass-host])').waitFor();
+        assert.equal(await page.locator('.pick').evaluate(e => getComputedStyle(e).backdropFilter), 'none');
+      }
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.waitForSelector('.hero-river canvas:not(.is-live)', { state: 'attached' });
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await page.waitForSelector('.hero-river canvas.is-live');
+      if (name === 'desktop') {
+        await page.locator('.hero-river canvas').evaluate(canvas => {
+          window.lose = canvas.getContext('webgl2').getExtension('WEBGL_lose_context');
+          window.lose.loseContext();
+        });
+        await page.waitForSelector('.hero-river canvas:not(.is-live)', { state: 'attached' });
+        await page.evaluate(() => window.lose.restoreContext());
+        await page.waitForSelector('.hero-river canvas.is-live');
+      }
+      if (name === 'desktop' || name === 'android') {
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await page.evaluate(() => window.renderPrism());
+        await page.waitForSelector('.prism-glass.is-static');
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
+        const canvas = page.locator('.prism-glass.has-webgl[data-ready] canvas');
+        await canvas.waitFor();
+        const ratio = await canvas.evaluate(el => el.width / el.clientWidth);
+        assert.ok(Math.abs(ratio - (mobile ? 2.5 : 1.25)) < 0.01, name + ' prism DPR ' + ratio);
+      }
+      assert.deepEqual(errors, [], name);
+      assert.deepEqual(external, [], name);
+      console.log(name, JSON.stringify(metrics));
+    } finally { await ctx.close(); }
+  }
+} finally {
+  try { await browser?.close(); } finally { await server.close(); }
+}

@@ -73,31 +73,63 @@ images: yes
   return `https://github.com/${OWNER}/${REPO}/issues/new?template=build-request.md&title=${encodeURIComponent(`[build] ${book.aid} ${book.title}`)}&body=${encodeURIComponent(body)}`;
 }
 
-let memo = null;
+let memo = null, generation = 0;
+
+async function unpack(raw) {
+  // 镜像偶尔会返回 200 的错误网页。三份数据必须先能组装出书目，再替换可用的缓存。
+  if (!raw.csv?.trim() || /^\s*</.test(raw.csv)) throw new Error('下载清单无效');
+  const books = await buildAsync(raw);
+  if (!books.length) throw new Error('轻小说书目为空');
+  return { books, fetchedAt: raw.fetchedAt, stale: !raw.fetchedAt || Date.now() - raw.fetchedAt > TTL };
+}
+
+async function refresh(run, onStatus) {
+  const raw = await fetchAll(onStatus);
+  onStatus?.('正在整理书目…');
+  const next = await unpack(raw);
+  if (run === generation) {
+    memo = next;
+    await idbSet('kv', CACHE_KEY, raw).catch(() => {});
+  }
+  return next;
+}
+
+async function readCached() {
+  const cached = await idbGet('kv', CACHE_KEY).catch(() => null);
+  if (!cached) return null;
+  try { return await unpack(cached); }
+  catch (error) {
+    console.warn('[mojimoon] 缓存不可用，重新获取书目', error);
+    return null;
+  }
+}
 
 /**
  * 读取书目。先给缓存（哪怕过期），过期则后台刷新后再回调一次 onUpdate。
- * @returns {Promise<{books: Book[], fetchedAt: number, stale: boolean}>}
+ * @returns {Promise<{books: Book[], fetchedAt: number, stale: boolean, error?: Error}>}
  */
 export async function load({ force = false, onStatus, onUpdate } = {}) {
-  if (memo && !force) return memo;
-  const cached = force ? null : await idbGet('kv', CACHE_KEY).catch(() => null);
-  if (cached) {
-    memo = { books: await buildAsync(cached), fetchedAt: cached.fetchedAt, stale: Date.now() - cached.fetchedAt > TTL };
-    if (memo.stale) {
-      fetchAll().then(async raw => {
-        await idbSet('kv', CACHE_KEY, raw);
-        memo = { books: await buildAsync(raw), fetchedAt: raw.fetchedAt, stale: false };
-        onUpdate?.(memo);
-      }).catch(err => console.warn('[mojimoon] 后台刷新失败', err));
+  const run = ++generation;
+  if (force) {
+    try { return await refresh(run, onStatus); }
+    catch (error) {
+      // 用户可能在冷启动读缓存完成前就按了「立即刷新」。
+      const fallback = memo || await readCached();
+      if (!fallback) throw error;
+      if (run === generation) memo = fallback;
+      return { ...fallback, error };
     }
-    return memo;
   }
-  const raw = await fetchAll(onStatus);
-  onStatus?.('正在整理书目…');
-  await idbSet('kv', CACHE_KEY, raw).catch(() => {});
-  memo = { books: await buildAsync(raw), fetchedAt: raw.fetchedAt, stale: false };
-  return memo;
+  const current = memo || await readCached();
+  if (!current) return refresh(run, onStatus);
+  if (run === generation) memo = current;
+  if (run === generation && current.stale) {
+    refresh(run).then(
+      result => { if (run === generation) onUpdate?.(result); },
+      error => { if (run === generation) onUpdate?.({ error }); },
+    );
+  }
+  return current;
 }
 
 /**

@@ -7,15 +7,23 @@ const newer = (a, b) => {
   }
   return false;
 };
-export async function migrateComicDefaults(list, installed, bundle, { get, set, now = Date.now() }) {
+const sourceId = (bundle, source) => `${bundle.repo}:${source.fileName.replace(/\.js$/, '')}`;
+// 同站点的社区脚本和内置脚本可能不同名。手动补齐时优先保留用户装的版本。
+export function missingComicDefaults(list, bundle) {
+  const ids = new Set(list.map(e => e.id)), keys = new Set(list.map(e => e.key));
+  return bundle.sources.filter(s => !ids.has(sourceId(bundle, s)) && !keys.has(s.key));
+}
+export async function migrateComicDefaults(list, installed, bundle, { get, set, now = Date.now(), restore = false }) {
   const next = [...list];
-  for (const s of bundle.sources) {
-    const id = `${bundle.repo}:${s.fileName.replace(/\.js$/, '')}`;
+  const sources = restore ? missingComicDefaults(list, bundle) : bundle.sources;
+  if (restore && !sources.length) return list;
+  for (const s of sources) {
+    const id = sourceId(bundle, s);
     const at = next.findIndex(e => e.id === id), old = next[at];
     const update = old?.builtin && s.replaces && newer(s.version, old.version);
     if (old && !update) continue;
     // 替换源沿用旧 id：即使标 since:2，也不能把用户删除的旧源装回来。
-    if (!old && installed && (s.replaces || (s.since || 1) <= installed)) continue;
+    if (!restore && !old && installed && (s.replaces || (s.since || 1) <= installed)) continue;
     const entry = { id, repo: bundle.repo, key: s.key, name: s.name, version: s.version,
       fileName: s.fileName, className: s.className, code: s.code,
       enabled: s.enabled, autoOff: s.autoOff, addedAt: now, updatedAt: now, builtin: bundle.version,
@@ -41,6 +49,6 @@ export async function migrateComicDefaults(list, installed, bundle, { get, set, 
   }
   // 最后才写版本标记：中断后按 id 重试，不会重复插入，也不会跳过未保存的列表。
   await set('kv', 'comic:sources', next);
-  await set('kv', 'comic:defaults', bundle.version);
+  if (!restore) await set('kv', 'comic:defaults', bundle.version);
   return next;
 }

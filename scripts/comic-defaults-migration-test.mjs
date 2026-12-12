@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import bundle from '../src/comic/default-sources.js';
-import { DEFAULTS_VERSION, migrateComicDefaults } from '../src/comic/defaults-migration.js';
+import { DEFAULTS_VERSION, migrateComicDefaults, missingComicDefaults } from '../src/comic/defaults-migration.js';
 const idOf = s => `${bundle.repo}:${s.fileName.replace(/\.js$/, '')}`;
 const oldEntry = s => ({ ...s, id: idOf(s), repo: bundle.repo, builtin: 1, version: '0.0.1', addedAt: 10, enabled: false, test: { ok: true } });
 function db(seed = []) {
@@ -17,6 +17,20 @@ test('new accounts receive bundle exactly once, with pinned provenance and setti
   assert.equal(result.find(s => s.key === 'banana').from, bundle.sources.find(s => s.key === 'banana').from);
   assert.equal(store.data.get('comic:defaults'), 2);
   assert.equal(store.data.get('comic:data:venera:baozi').settings.cdn_domains, 's1.bzcdn.net');
+});
+test('explicit repair fills gaps including deleted replacements and keeps custom scripts, tests and switches', async () => {
+  const custom = { ...oldEntry(bundle.sources[0]), id: 'custom:other-file', name: '保留该源' };
+  const current = [custom, oldEntry(bundle.sources[1])];
+  const store = db([['comic:defaults', 3]]);
+  assert.equal(missingComicDefaults(current, bundle).length, 36);
+  const result = await migrateComicDefaults(current, 2, bundle, { ...store, restore: true });
+  assert.deepEqual(result.slice(0, 2), current);
+  assert.equal(result.length, 38);
+  assert.equal(result.filter(e => e.key === custom.key).length, 1);
+  assert.equal(result.find(e => e.key === 'komga').enabled, false);
+  assert.equal(result.find(e => e.key === 'baozi').enabled, true);
+  assert.equal(store.data.get('comic:defaults'), 3);
+  assert.strictEqual(await migrateComicDefaults(result, 2, bundle, { ...store, restore: true }), result);
 });
 test('upgrade adds new stations, preserves deleted old stations and deleted replacements', async () => {
   const old = bundle.sources.filter(s => !s.from).map(oldEntry);
