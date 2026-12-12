@@ -119,6 +119,9 @@ const shelf = async () => step('shelf', `location.hash = '#/shelf';
   return await until(() => byText('.route.is-active .shelf-item .shelf-ext', /^漫画$/) && '漫画');`);
 const plugins = async () => step('plugins', `location.hash = '#/plugins';
   const section=await until(() => $('.route.is-active #comicsources .bs-list'));
+  const toggle = await until(() => $('.route.is-active .upd-preference [role="switch"]:enabled'));
+  const status = await window.Capacitor.Plugins.ReleaseAlerts.getStatus();
+  if (status.enabled !== false || toggle?.getAttribute('aria-checked') !== 'false') throw Error('新版通知未保持默认关闭');
   section.scrollIntoView({block:'center'});
   return [...section.querySelectorAll('.bs-name strong')].map(el=>el.textContent);`);
 

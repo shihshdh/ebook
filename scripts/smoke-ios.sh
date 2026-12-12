@@ -16,6 +16,13 @@ PY
 }
 SMOKE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/ebook-ios-smoke.XXXXXX")"
 DEVICE=''
+PUBLIC=ios/App/App/public
+restore_public() {
+  if [[ -d "$SMOKE_DIR/original-public" ]]; then
+    if [[ -d "$PUBLIC" ]]; then mv "$PUBLIC" "$SMOKE_DIR/used-fixture"; fi
+    mv "$SMOKE_DIR/original-public" "$PUBLIC"
+  fi
+}
 # 失败时（App 闪退、自检没出结果）把模拟器的崩溃报告和 App 最后几分钟的系统日志收进 release/ios-diag/，跟产物一起上传
 diag() {
   mkdir -p release/ios-diag
@@ -38,6 +45,7 @@ diag() {
 }
 cleanup() {
   local status=$?
+  restore_public
   if [[ $status -ne 0 ]]; then diag; fi
   if [[ -n "$DEVICE" ]]; then
     timed 30 xcrun simctl shutdown "$DEVICE" || true
@@ -67,9 +75,18 @@ if(!r) {console.error("No installed simulator matches Xcode SDK " + sdk); proces
 console.error("Using " + r.name + " with SDK " + sdk); console.log(r.identifier);
 });')"
 DEVICE="$(xcrun simctl create EBOOK-Smoke com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro "$RUNTIME")"
+# 正式 IPA 此时已经打包完成。只对模拟器调试构建替换书源、封面和更新接口。
+node scripts/ios-tour-fixture.mjs "$SMOKE_DIR/offline-public"
+mv "$PUBLIC" "$SMOKE_DIR/original-public"
+mv "$SMOKE_DIR/offline-public" "$PUBLIC"
 xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Debug \
   -sdk iphonesimulator -destination "id=$DEVICE" -derivedDataPath "$SMOKE_DIR/DerivedData" \
   -destination-timeout 60 build > "$SMOKE_DIR/build.log" 2>&1 || { cat "$SMOKE_DIR/build.log"; exit 1; }
+restore_public
+grep -q '__readerFixture' "$SMOKE_DIR/DerivedData/Build/Products/Debug-iphonesimulator/App.app/public/index.html" || {
+  echo '调试包缺少离线夹具，禁止启动'
+  exit 1
+}
 timed 60 xcrun simctl boot "$DEVICE"
 timed 180 xcrun simctl bootstatus "$DEVICE" -b
 timed 120 xcrun simctl install "$DEVICE" "$SMOKE_DIR/DerivedData/Build/Products/Debug-iphonesimulator/App.app"
