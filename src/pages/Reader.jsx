@@ -374,6 +374,7 @@ export default function Reader() {
     let disposeSurface;
     setReady(false); setError('');
     const restore = position.current?.cfi;
+    let restoring = false, fontReady;
     (async () => {
       const [entry, blob, bookmarks] = await Promise.all([getShelfItem(id), getShelfBlob(id), listBookmarks(id)]);
       if (cancelled) return;
@@ -391,7 +392,10 @@ export default function Reader() {
       rendition = book.renderTo(host.current, { width: '100%', height: '100%', spread: 'none', flow: prefsRef.current.readerMode === 'scrolled' ? 'scrolled-doc' : 'paginated', manager: 'default', allowScriptedContent: false });
       engine.current = { book, rendition };
       applyTheme(rendition, prefsRef.current);
-      rendition.hooks.content.register(contents => applyReaderFont(contents, prefsRef.current.readerFont));
+      rendition.hooks.content.register(contents => {
+        fontReady = applyReaderFont(contents, prefsRef.current.readerFont);
+        return fontReady;
+      });
       rendition.hooks.content.register(contents => {
         const doc = contents.document;
         const surface = touchSurface.current;
@@ -465,7 +469,7 @@ export default function Reader() {
         setSel({ cfi: cfiRange, text, x: fr.left + rect.left + rect.width / 2, y: fr.top + rect.top, bottom: fr.top + rect.bottom, existing: null });
       });
       rendition.on('relocated', location => {
-        if (cancelled || !location.start) return;
+        if (cancelled || restoring || !location.start) return;
         const spine = location.start.index;
         const chapter = chapterOf(chapters, spine);
         const percent = book.locations.length() ? book.locations.percentageFromCfi(location.start.cfi) : (entry.progress?.percent || 0);
@@ -486,11 +490,27 @@ export default function Reader() {
       let jump = null;
       try { const j = JSON.parse(sessionStorage.getItem('librarium.jump') || 'null'); if (j?.id === id) { jump = j.cfi; sessionStorage.removeItem('librarium.jump'); } } catch {}
       const target = jump || restore || entry.progress?.cfi;
-      try { await rendition.display(target || undefined); } catch { await rendition.display(); }
+      // display 在排版钩子完成前就可能返回。中文字体和行距会改变整章的列数，
+      // 先保住原进度，等样式生效后再按原文位置定位，避免写入临时页码。
+      restoring = typeof target === 'string' && target.startsWith('epubcfi(');
+      const open = () => rendition.display(target || undefined).catch(() => {
+        restoring = false;
+        return rendition.display();
+      });
+      await open();
       if (cancelled) return;
-      // 保险：个别书第一次 display 不出页面，空着就再来一次
-      if (!host.current?.querySelector('iframe')) await rendition.display(target || undefined).catch(() => rendition.display());
+      if (!host.current?.querySelector('iframe')) await open();
       if (cancelled) return;
+      if (restoring) {
+        await fontReady;
+        await new Promise(requestAnimationFrame);
+        if (cancelled) return;
+        rendition.getContents().forEach(contents => contents.resizeCheck?.());
+        await rendition.display(target).catch(() => {});
+        if (cancelled) return;
+        restoring = false;
+        rendition.reportLocation();
+      }
       notesRef.current.forEach(paintHL);
       repaintSR();
       setReady(true);

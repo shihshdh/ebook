@@ -95,7 +95,16 @@ launch --stdout="$PWD/release/ios-diag/app-stdout.txt" --stderr="$PWD/release/io
   "$DEVICE" app.librarium.reader
 sleep 15
 mkdir -p release
-timed 60 xcrun simctl io "$DEVICE" screenshot release/ios-first-launch.png
+# 刚启动的模拟器有时会卡在第一次截图。重试只对截图生效，仍须通过进程和原生桥检查。
+for attempt in 1 2; do
+  if timed 60 xcrun simctl io "$DEVICE" screenshot "$SMOKE_DIR/launch-$attempt.png" &&
+     sips -g pixelWidth "$SMOKE_DIR/launch-$attempt.png" | grep -Eq 'pixelWidth: [1-9]'; then
+    cp "$SMOKE_DIR/launch-$attempt.png" release/ios-first-launch.png
+    break
+  fi
+  if [[ "$attempt" == 2 ]]; then exit 1; fi
+  sleep 5
+done
 xcrun simctl spawn "$DEVICE" launchctl list > release/ios-processes.txt
 node --input-type=module -e '
 import {readFileSync} from "node:fs";
