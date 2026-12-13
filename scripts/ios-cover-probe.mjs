@@ -88,12 +88,22 @@ await step('wall-all-1', `$('.route.is-active .explore-comic .filters')?.scrollI
 for (let i = 2; i <= 6; i++) await step(`wall-all-${i}`, `scrollBy(0, innerHeight * .85); await sleep(300); return await screen();`);
 
 // 「恋爱」世界（用户截图里那一屏）：拼贴、光盘、书墙
-await step('romance-top', `scrollTo(0, 0); await sleep(300); const b = byText('.route.is-active .ws-cap', /恋爱/); if (!b) throw Error('没有「恋爱」');
-  b.click(); await until(() => /恋爱/.test($('.route.is-active .cx-count')?.textContent || ''), 30000); await sleep(1500); scrollTo(0, 0); await sleep(300);
+const romance = await step('romance-top', `scrollTo(0, 0); await sleep(300);
+  const pane = '.route.is-active .explore-comic:not([hidden])';
+  const b = byText(pane + ' [data-ws-tab]', /^恋爱$/);
+  if (!b) throw Error('没有「恋爱」');
+  b.click();
+  const selected = await until(() => byText(pane + ' [data-ws-tab][aria-selected="true"]', /^恋爱$/)
+    && /恋爱/.test($(pane + ' .cx-count')?.textContent || '') && $(pane + ' .mw-tile'), 30000);
+  if (!selected) throw Error('恋爱分类未选中或没有书目');
+  await sleep(1500); scrollTo(0, 0); await sleep(300);
   return await screen(30000);`, { timeout: 90000 });
-await step('romance-discs', `const d = $('.route.is-active .explore-comic .discshelf'); if (!d) return 'no discs'; d.scrollIntoView({ block: 'center' }); await sleep(300); return await screen(30000);`, { timeout: 60000 });
-await step('wall-romance-1', `$('.route.is-active .explore-comic .filters')?.scrollIntoView({ block: 'start' }); await sleep(300); return await screen();`);
-for (let i = 2; i <= 8; i++) await step(`wall-romance-${i}`, `scrollBy(0, innerHeight * .85); await sleep(300); return await screen();`);
+// 分类未切换时不能把“全部”页的已缓存封面算进恋爱分类。
+if (romance.ok) {
+  await step('romance-discs', `const d = $('.route.is-active .explore-comic .discshelf'); if (!d) return 'no discs'; d.scrollIntoView({ block: 'center' }); await sleep(300); return await screen(30000);`, { timeout: 60000 });
+  await step('wall-romance-1', `$('.route.is-active .explore-comic .filters')?.scrollIntoView({ block: 'start' }); await sleep(300); return await screen();`);
+  for (let i = 2; i <= 8; i++) await step(`wall-romance-${i}`, `scrollBy(0, innerHeight * .85); await sleep(300); return await screen();`);
+}
 
 // 插件页：每个漫画源的封面统计；有记录的展开读原因
 await step('plugins', `location.hash = '#/plugins'; await until(() => $('#comicsources .bs-list > li'), 30000);
@@ -121,3 +131,5 @@ if (Array.isArray(plugins)) {
   console.log('\n漫画源封面：');
   for (const p of plugins) if (p.on || p.line.includes('封面')) console.log(`  ${p.on ? '开' : '关'} ${p.name}：${p.line.split(' · ').filter(s => s.includes('封面')).join('') || '没取过'}${p.detail ? ' —— ' + p.detail : ''}`);
 }
+
+if (!romance.ok) process.exitCode = 1;
