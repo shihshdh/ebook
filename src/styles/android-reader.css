@@ -1,0 +1,72 @@
+/* Android WebView：纸面避开可见遮挡，按钮还要让出返回手势和临时系统栏。 */
+.platform-android.ui-mobile {
+  --safe-l: max(env(safe-area-inset-left, 0px), var(--native-safe-left, 0px));
+  --safe-r: max(env(safe-area-inset-right, 0px), var(--native-safe-right, 0px));
+  --dock-b: max(10px, calc(var(--safe-b) + 4px));
+}
+.platform-android .reader2 {
+  --bar-t: calc(max(var(--safe-t), var(--native-gesture-top, 0px)) + 2px);
+  --bar-l: max(12px, var(--safe-l), var(--native-gesture-left, 0px));
+  --bar-r: max(12px, var(--safe-r), var(--native-gesture-right, 0px));
+  --dock-b: max(10px, calc(max(var(--safe-b), var(--native-gesture-bottom, 0px)) + 4px));
+}
+.platform-android .reader2.is-touch .rd-stage {
+  left: var(--safe-l); right: var(--safe-r);
+  grid-template-rows: calc(34px + var(--safe-t)) minmax(0, 1fr) calc(30px + var(--safe-b));
+}
+.platform-android .reader2 :is(.rd-top, .rd-bottom) { left: var(--bar-l); right: var(--bar-r); }
+.platform-android .reader2 .rd-top, .platform-android .reader2 .rd-ribbon { top: var(--bar-t); }
+.platform-android .reader2 .rd-ribbon { right: var(--bar-r); }
+.platform-android .reader2 .rd-menu-trigger { right: var(--bar-r); bottom: var(--dock-b); }
+.platform-android .reader2 .rd-srnav-float { bottom: var(--dock-b); }
+
+/* 横屏也能滚到面板末项；搜索时给键盘腾出空间。 */
+.platform-android .reader2.is-touch .rd-panel.as-pop {
+  left: max(10px, var(--safe-l), var(--native-gesture-left, 0px));
+  right: max(10px, var(--safe-r), var(--native-gesture-right, 0px));
+  margin-inline: auto; translate: none;
+  width: auto; max-width: 520px;
+  max-height: calc(var(--visual-height, 100vh) - var(--bar-t) - var(--dock-b) - var(--tab-h) - 72px);
+  overflow-y: auto; overscroll-behavior: contain;
+}
+.platform-android.keyboard-open .reader2 :is(.rd-top, .rd-bottom) { visibility: hidden; }
+.platform-android.keyboard-open .reader2.is-touch .rd-panel.as-pop {
+  bottom: calc(var(--safe-b) + 8px);
+  max-height: calc(var(--visual-height, 100vh) - var(--safe-t) - var(--safe-b) - 16px);
+}
+
+/* 有硬件鼠标或触控板时，WebView 的主指针未必是 coarse。 */
+@media (max-height: 500px) and (min-width: 600px) {
+  .platform-android .reader2[data-theme] .rd-panel.as-pop { padding-block: 10px; }
+  .platform-android .reader2[data-theme] .rd-panel.as-pop .rd-settings {
+    display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; align-items: center;
+  }
+  .platform-android .reader2[data-theme] .rd-panel.as-pop .rd-settings label { margin: 0; gap: 5px; font-size: 13px; }
+  .platform-android .rd-stepper input { min-width: 0; }
+}
+.platform-android .reader2 .rd-search { flex-shrink: 0; }
+@media (max-height: 260px) {
+  .platform-android.keyboard-open .reader2 .panel-search .rd-panel-head { position: absolute; top: 10px; right: 12px; }
+  .platform-android.keyboard-open .reader2 .panel-search h2 { display: none; }
+  .platform-android.keyboard-open .reader2 .panel-search .rd-search { margin: 0 48px 6px 0; }
+  .platform-android.keyboard-open .reader2 .panel-search .rd-results { flex: none; }
+}
+
+/* 漫画的工具栏只叠加，不占用读区。保持 DOM 顺序和翻页动画的参照宽度。 */
+.platform-android .comic-reader2.is-touch .rd-stage { inset: 0; display: block; }
+.platform-android .comic-reader2 .rd-ambient { display: none; }
+.platform-android .comic-reader2.is-open .rd-ambient-bottom {
+  position: absolute; bottom: calc(var(--dock-b) + var(--tab-h) + 10px);
+  left: var(--bar-l); right: var(--bar-r); margin-inline: auto; width: fit-content;
+  display: flex; padding: 5px 12px; border-radius: 20px; background: var(--lg-dense);
+  font-variant-numeric: tabular-nums; opacity: 1; pointer-events: none;
+}
+.platform-android .comic-reader2 .cr-scroll {
+  padding: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l);
+  scroll-padding-top: var(--safe-t);
+}
+.platform-android .comic-reader2 .cr-page { width: 100%; }
+.platform-android .comic-reader2 .cr-frame img { width: 100%; height: 100%; object-fit: contain; }
+/* 跨页插图沿书脊相接，留白只在外侧。 */
+.platform-android .comic-reader2 .is-spread .cr-frame img { object-position: right center; }
+.platform-android .comic-reader2 .is-spread .cr-frame.is-right img { object-position: left center; }

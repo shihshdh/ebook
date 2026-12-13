@@ -244,14 +244,11 @@ function Shell() {
 
   return (
     <>
-      {/* iOS 的背景和书封滚动到系统图标下方，顶部安全区只给首屏内容留间距。 */}
-      {mobileUI && !reading && <>
-        {!isIOS && <div className="ios-edge ios-edge-top" aria-hidden="true" />}
-        <div className="ios-edge ios-edge-bottom" aria-hidden="true" />
-      </>}
+      {/* 两端都让背景延伸到状态栏下方，安全区只为内容和控件留位。 */}
+      {mobileUI && !reading && <div className="ios-edge ios-edge-bottom" aria-hidden="true" />}
       {!reading && !splash && <LibraryGlass />}
       <NavBar hidden={reading || splash} />
-      {!isIOS && !reading && <div className="status-veil" aria-hidden="true" />}
+      {!mobileUI && !reading && <div className="status-veil" aria-hidden="true" />}
       <main className="pages">
         {Object.entries(kept).map(([k, loc]) => {
           const active = k === tab;

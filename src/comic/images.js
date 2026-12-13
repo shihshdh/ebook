@@ -1,6 +1,9 @@
 import { mobileOS, nativeRequest } from '../lib/native.js';
 import { checkUrl } from './policy.js';
 import { decodeImageBytes } from './image-bytes.js';
+import { nativePageSlots } from './native-page-slots.js';
+
+const androidSlots = nativePageSlots();
 
 // Android 大图优先在 Worker 解码；不支持 Worker 的旧 WebView 保留分块回退。
 // 仅漫画正文走这条路径，WKWebView 继续走沙箱原生 HTTP。
@@ -18,9 +21,9 @@ async function androidPageBytes(sandbox, req, signal, front) {
   sandbox.inflight = (sandbox.inflight || 0) + 1;
   try {
     signal?.throwIfAborted();
-    const response = await Promise.race([stopped, CapacitorHttp.request({ url, method: req.method || 'GET', headers,
+    const response = await Promise.race([stopped, androidSlots(() => CapacitorHttp.request({ url, method: req.method || 'GET', headers,
       data: req.body instanceof Uint8Array ? new TextDecoder().decode(req.body) : req.body ?? undefined,
-      responseType: 'arraybuffer', connectTimeout: 25000, readTimeout: 25000 })]);
+      responseType: 'arraybuffer', connectTimeout: 25000, readTimeout: 25000 }), signal, front)]);
     signal?.throwIfAborted();
     const responseHeaders = Object.fromEntries(Object.entries(response.headers || {}).map(([k,v]) => [k.toLowerCase(), String(v)]));
     if (responseHeaders['cf-mitigated'] === 'challenge') sandbox.challenged = new URL(url).host;

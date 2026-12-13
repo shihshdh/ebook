@@ -163,3 +163,18 @@
 .comic-reader2 .cr-page-status > span, .comic-reader2 .cr-page-status > button { width: auto; min-height: 0; margin: 12px; padding: 10px 16px; border-radius: 18px; background: var(--rd-page); box-shadow: 0 2px 16px #0003; font-size: 13px; pointer-events: auto; }
 
 .comic-reader2 .cr-message.is-error { z-index: 3; background: var(--rd-page); }
+
+/* Enhanced bands float above the original. They never own sizing or touches. */
+.comic-reader2 .cr-page.is-loaded { position: relative; }
+.cr-enhanced { display: block; position: absolute; pointer-events: none; }
+.cr-enhance-row { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.cr-enhance-row strong { font-size: 15px; font-weight: 600; }
+.cr-enhance-row small { display: block; margin-top: 3px; color: var(--ink3); font-size: 12px; }
+.cr-enhance-toggle { appearance: none; background: transparent; border: 0; border-radius: 22px; display: grid; place-items: center; flex: none; width: 52px; height: 44px; padding: 0; }
+.cr-enhance-toggle span { display: flex; width: 50px; padding: 3px; border-radius: 20px; background: #838b9b66; transition: background .2s; }
+.cr-enhance-toggle span::after { content: ""; width: 24px; height: 24px; border-radius: 50%; background: white; box-shadow: 0 1px 4px #0004; transition: transform .25s ease; }
+.cr-enhance-toggle[aria-checked="true"] span { background: var(--rd-link); }
+.cr-enhance-toggle[aria-checked="true"] span::after { transform: translateX(20px); }
+@media (prefers-reduced-motion: reduce) {
+  .cr-enhance-toggle span, .cr-enhance-toggle span::after { transition: none; }
+}

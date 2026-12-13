@@ -191,6 +191,19 @@ if (appearance === 'dark') {
   await step('comic-reader-settings', `$('.rd-panel [aria-label="关闭面板"]').click(); await sleep(350);
     byText('.rd-dock [role=tab]', /^阅读方式$/).click();
     return !!await until(() => byText('.rd-settings [aria-selected=true]', /^左右翻页$/));`);
+  await step('comic-enhance', `const toggle = $('.cr-enhance-toggle');
+    if(toggle?.getAttribute('aria-checked')!=='false') throw Error('画质增强未默认关闭');
+    const image = $('.cr-frame.is-visible img');
+    const original = image.currentSrc;
+    const rect = image.getBoundingClientRect();
+    const magnification = Math.min(rect.width/image.naturalWidth,rect.height/image.naturalHeight)*devicePixelRatio;
+    toggle.click();
+    if(!await until(()=>toggle.getAttribute('aria-checked')==='true',2000)) throw Error('增强开关无响应');
+    const enhanced = !!await until(()=>$('.cr-frame.is-visible .cr-enhanced'),magnification>1.05?14000:500);
+    toggle.click();
+    const restored = !!await until(()=>!$('.cr-enhanced') && toggle.getAttribute('aria-checked')==='false'
+      && image.isConnected && image.complete && image.currentSrc===original,3000);
+    return {magnification, enhanced, restored};`);
   await step('comic-reader-immersive', `byText('.rd-settings button', /^上下条漫$/).click();
     await until(() => $('.comic-reader2.mode-scrolled .cr-scroll img'));
     $('.rd-scrim').click(); await sleep(500); tap(innerWidth / 2, innerHeight / 2); await sleep(400);
@@ -242,6 +255,7 @@ const required = {
   'comic-reader-toc': r => r === true,
   'comic-reader-chrome': r => r === true,
   'comic-reader-settings': r => r === true,
+  'comic-enhance': r => r?.restored && r.magnification>0 && (r.magnification<=1.05 || r.enhanced),
   'comic-reader-immersive': r => r === true,
   'comic-shelf-add': r => r === 'added',
   'search': r => typeof r === 'string' && /漫画 3 部/.test(r),

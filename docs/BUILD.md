@@ -64,6 +64,30 @@ iOS 工程在 `ios/App`，最低 iOS 15。原生插件 `EbookNative.swift` 负�
 - 内置网页显示加载进度、网络失败和重试；「更多」里可以用 Safari 打开、复制链接和提取码。在 Safari 里下载的书，要从书架导入，或者在「文件」里选「用 EBOOK 打开」。蓝奏云受站点状态、验证码和手机网络影响，要在真机上验证。
 - 原生打开和网页下载入架，单个文件上限 120 MB。
 
+## 漫画阅读器回归
+
+以下功能从 0.4.7 开始提供。
+
+- **画质增强**默认关闭。打开漫画，轻点画面中间，在「阅读方式」里开启「画质增强」。设置会保留，关闭时立即显示原图。仅在放大时处理可见区域，按边缘强度选择插值权重并限制锐化幅度。Worker 每次处理一个分块，增强图层使用约 24 MiB 以内的像素缓冲。原图、临时画布和 Worker 工作内存另计。内存不足或不支持时保留原图。
+- **连续翻页**优先加载当前画面，双页模式优先保证两张可见页。最多同时加载 3 张，沿阅读方向预读最多 8 张。低内存或开启流量节省时最多预读 4 张，遇到大图会进一步收窄范围。跳页时取消已不需要的任务。常规双页模式会预读下一话的首对图片。快速折返时复用本书最近 15 秒内的压缩图片，最多 24 张、合计 8 MiB，低内存和省流量模式不启用。
+
+### 离线复测
+
+在仓库根目录运行。需要项目依赖、Playwright 和 Chromium。也可以用已安装的 Chrome。Playwright 装在项目外时，将环境变量 `PLAYWRIGHT_MODULE` 指向可用的模块目录。夹具构建和预读测试每次使用新的输出目录。
+
+```bash
+node scripts/comic-enhance-test.mjs release/quality-check
+node scripts/ios-tour-fixture.mjs release/reader-check
+node scripts/comic-enhance-ui-test.mjs release/reader-check
+node scripts/reader-insets-test.mjs release/reader-check
+node --test scripts/comic-page-cache-test.mjs scripts/comic-reader-buffer-test.mjs scripts/comic-chapter-test.mjs scripts/comic-first-page-test.mjs scripts/comic-image-worker-test.mjs scripts/comic-request-budget-test.mjs
+node scripts/comic-read-ahead-test.mjs release/read-ahead-check
+```
+
+1. **线稿和气泡字**。测试将同一张 480 × 640 线稿显示在 1,440 × 1,920 的画面中。`quality-check/compare.png` 为整页对照，`quality-check/crop.png` 为 100% 局部，左侧是浏览器默认放大，右侧是增强结果。中文字体使用微软雅黑粗体，换字体后数值可能不同。
+2. **翻页和回退**。界面测试覆盖单页、双页、从右往左、条漫、长图、重新进入和异常回退。设置 `TEST_WEBKIT=1` 可用 Playwright WebKit 复测。浏览器模拟的 iOS 布局不能代替原生 WKWebView 验证。
+3. **连续加载**。本地夹具将每张图的响应延迟设为 420 毫秒。首屏显示后等待 1.25 秒，每次到达目标页后再等 95 毫秒翻页。单页、双页、条漫各跑 3 轮，记录在 `read-ahead-check/result.json`。2026 年 12 月 13 日的 81 次翻动中，等待超过 90 毫秒的次数由 21 次降到 0 次。同一夹具中，双页跨话的 3 次上屏等待从 461、464、458 毫秒降至 13、12、15 毫秒。回翻检查覆盖左右两种阅读方向、第一对和最后一对的页码、压缩图复用以及在途峰值。以上结果只反映这组夹具，实际等待取决于源站、网络和翻页速度。
+
 ## 发版
 
 客户端开屏结束后、恢复前台及重新联网时检查正式版，使用中每 15 分钟复查。阅读时延后显示。应用内同时读取 GitHub 最新正式 Release 和 main 的 `latest.json`，仅接受匹配本平台的文件名和 SHA-256。同版摘要冲突会停止安装。**先传好 Release 附件，再推清单**。运行 `node release.mjs --manifest` 会核对上传状态和 GitHub 摘要，通过后提交并推送清单。

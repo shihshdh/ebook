@@ -624,7 +624,7 @@ html:has(.shelf-managebar) .toasts { bottom: calc(92px + var(--safe-b)); }
 .chip[aria-pressed="true"] .chip-count { color: inherit; opacity: .7; }
 
 /* ---------- 手机：状态栏底衬、轻一点的模糊 ---------- */
-/* 安卓铺满全屏、状态栏透明：页面往上滚时字会钻到时间、电量图标底下。顶上垫一条和底色一样的渐隐带 */
+/* 窄窗口网页版的顶部渐隐。手机 App 直接铺满状态栏。 */
 .status-veil { display: none; }
 @media (max-width: 760px) {
   .status-veil {

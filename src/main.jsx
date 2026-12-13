@@ -1,7 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App.jsx';
-import { platform, isIOS, mobileUI, watchAccessibility } from './lib/native.js';
+import { platform, isIOS, mobileOS, mobileUI, watchAccessibility } from './lib/native.js';
 import { whenWindowReady } from './lib/startup.js';
 import { setupIOSViewport } from './lib/ios-viewport.js';
 import { applyTheme } from './lib/theme.js';
@@ -12,6 +12,7 @@ import './styles/home.css';
 import './styles/accounts.css';
 import './styles/light.css';
 import './styles/mobile.css';
+import './styles/android-reader.css';
 import './styles/cards.css';
 
 // 平台写在 <html> 上，CSS 按端微调（客户端的标题栏留位、安全区等）
@@ -21,6 +22,7 @@ if (mobileUI) {
   const root = document.documentElement;
   root.classList.add('ui-mobile');
   if (isIOS) root.classList.add('platform-ios');
+  else if (mobileOS === 'android') root.classList.add('platform-android');
   setupIOSViewport();
   // 系统的「降低透明度」「增强对比度」：玻璃换实色、文字和分隔线加深（mobile.css 的 a11y-solid / a11y-contrast；原生状态目前只有 iOS 上报）
   const contrast = matchMedia('(prefers-contrast: more)');
