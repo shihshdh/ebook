@@ -1,17 +1,17 @@
 {
-  "version": "0.4.6",
-  "notes": "重新设计首页和搜索页，恢复开屏动画。安卓和 Windows 可从应用内更新，三端新增可选的新版系统通知。",
+  "version": "0.4.7",
+  "notes": "漫画翻页会提前加载后续图片，双页跨话会预读下一对。可在「阅读方式」里开启画质增强。安卓与 iPhone 的背景延伸到屏幕顶部。",
   "windows": {
-    "file": "EBOOK_0.4.6_x64-setup.exe",
-    "sha256": "a2408c90ec2f46ac8baf91eaa13e8d205ad531faa38c62b921629f68f5ac9fe9"
+    "file": "EBOOK_0.4.7_x64-setup.exe",
+    "sha256": "ff65bd00cdb582de6ef17ad1637c5a8c93c64eef487e2cfe6eb403cefeadb4e0"
   },
   "android": {
-    "file": "EBOOK_0.4.6.apk",
-    "sha256": "55a4962a887aaaaf1f69fc90969ae9251a7e901f63855f30bd29b26ad4fbc9e1"
+    "file": "EBOOK_0.4.7.apk",
+    "sha256": "2dc7f17e515014811edd729ddd945a170e5985f023b311376ce09368b60de8ac"
   },
   "ios": {
-    "file": "EBOOK_0.4.6_ios-unsigned.ipa",
-    "sha256": "660dc5df32c176ba59290cdeedf2611942cfd3f6b68701ab871688659de7a2c2",
+    "file": "EBOOK_0.4.7_ios-unsigned.ipa",
+    "sha256": "59a8f0ae7cab8202c5a8bb4585abf92b0a152f337408d91c64b91502de3de617",
     "unsigned": true
   }
 }
