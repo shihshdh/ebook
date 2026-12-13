@@ -33,8 +33,6 @@ jobs:
         if: inputs.gallery
         timeout-minutes: 22
         run: |
-          export GALLERY_EPUB="$RUNNER_TEMP/official.epub"
-          node docs/iphone-gallery/get-epub.mjs "$GALLERY_EPUB"
           bash scripts/tour-ios.sh gallery
       - uses: actions/upload-artifact@v4
         if: always()
