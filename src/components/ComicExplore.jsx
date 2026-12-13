@@ -83,6 +83,10 @@ export default function ComicExplore({ active, onChange, tabs, shown = true }) {
             <Icon name="refresh" size={14} />重试 {list.failed} 个失败的源
           </button>}
         </div>}
+        {on && failed && list.failedNames?.length > 0 && <details className="cx-failed muted">
+          <summary>查看失败的漫画源</summary>
+          {list.failedNames.join('、')}
+        </details>}
       </div>
 
       {!comicSupported && <p className="cx-status muted">{comicUnsupportedWhy}</p>}

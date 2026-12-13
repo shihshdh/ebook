@@ -127,7 +127,7 @@ try {
         if(stats.crossing) {
           const {warmed,requests,ms,back,reverseWaits,rereads}=stats.crossing;
           console.log('chapter',rtl?'RTL':'LTR',warmed.length,ms,'reverse',reverseWaits.join(','),'rereads',rereads);
-          assert.deepEqual(warmed,spread?['/image/0/0/2','/image/1/0/2']:['/image/0/0/2']);
+          assert.deepEqual(warmed,['/image/0/0/2','/image/1/0/2']);
           assert.equal(requests,warmed.length,'next chapter redownloaded');
           if(spread) {
             assert.deepEqual(back,[[10,11],[8,9],[6,7],[4,5],[2,3],[0,1]]);

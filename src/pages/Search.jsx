@@ -179,16 +179,17 @@ function useRemoteGroup(term, sources, comic, immediate, active) {
     return () => { work.current?.ctl?.abort(); work.current = null; };
   }, [key]);
 
-  const run = async (previous, refresh = false) => {
+  const run = async (previous, refresh = false, sourceIds) => {
     if (!key || !active || work.current?.busy || (work.current && !previous && !refresh)) return;
     if (refresh) cache.forget(term);
     const ctl = new AbortController();
     const job = { ctl, busy: true };
     work.current = job;
-    const cursors = previous?.cursors;
-    const page = { done: 0, total: cursors?.size ?? count, errors: [], running: true };
-    let next = previous ? { ...previous, page } : { key, items: EMPTY, cursors: new Map(), first: page };
-    const field = previous ? 'page' : 'first';
+    const cursors = sourceIds ? undefined : previous?.cursors;
+    const field = cursors ? 'page' : 'first';
+    // 只补失败源的第一页，保留成功源已经翻到的页码、书目及下一页令牌。
+    const page = { done: sourceIds ? count - sourceIds.size : 0, total: cursors?.size ?? count, errors: [], running: true };
+    let next = previous ? { ...previous, [field]: page } : { key, items: EMPTY, cursors: new Map(), first: page };
     setState(next);
     // 结果分批发布，叠加后续漫画页时保留首查计数。没有新条目的回调沿用 items，避免反复重排书目。
     let timer = 0, completed = false;
@@ -206,7 +207,7 @@ function useRemoteGroup(term, sources, comic, immediate, active) {
         : items.map(item => ({ entry, item }));
       const errors = next[field].errors;
       const progress = { ...next[field], done: next[field].done + 1,
-        errors: error ? [...errors, { name: comic ? source.name : entry.source.bookSourceName, error }] : errors };
+        errors: error ? [...errors, { id: source?.id, name: comic ? source.name : entry.source.bookSourceName, error }] : errors };
       next = { ...next, [field]: progress, items: batch.length ? next.items.concat(batch) : next.items };
       if (comic && !error) {
         next.cursors = new Map(next.cursors);
@@ -218,7 +219,7 @@ function useRemoteGroup(term, sources, comic, immediate, active) {
     try {
       if (comic) {
         const { searchComics } = await import('../comic/library.js');
-        if (!ctl.signal.aborted) await searchComics(term, { signal: ctl.signal, onResult, cursors });
+        if (!ctl.signal.aborted) await searchComics(term, { signal: ctl.signal, onResult, cursors, sourceIds });
       } else await searchSources(term, { signal: ctl.signal, onResult });
       completed = true;
     } catch (error) {
@@ -240,14 +241,18 @@ function useRemoteGroup(term, sources, comic, immediate, active) {
     const timer = setTimeout(() => run(), 900);
     return () => clearTimeout(timer);
   }, [key, immediate, active]);
+  const failed = comic && current?.first.errors.filter(e => e.id);
   return { count, refresh: () => run(null, true), forget: cache.forget, items: current?.items ?? EMPTY, first: current?.first, page: current?.page,
+    retry: failed?.length && !current.first.running && !current.page?.running
+      ? () => run(current, false, new Set(failed.map(e => e.id))) : null,
     more: current?.cursors.size && !current.first.running ? () => run(current) : null };
 }
 
-function Failures({ errors, label = '搜索' }) {
+function Failures({ errors, label = '搜索', retry }) {
   if (!errors.length) return null;
   return <details className="remote-errors">
     <summary>{label}失败 · {errors.length}</summary>
+    {retry && <button type="button" className="btn btn-ghost sm" onClick={retry}>只重试失败的漫画源</button>}
     <ul>{errors.map(({ name, error }, i) => <li key={i}>{name} · {error}</li>)}</ul>
   </details>;
 }
@@ -266,11 +271,8 @@ function SourceLink({ comic, list, count }) {
 // 空白时从搜索栏分出两颗筛选按钮。只改变结果类型，不发起请求。
 function LibrarySearch({ visible, q, changeQuery, kind, setKind, submit, children }) {
   const input = useRef(null);
-  const [focused, setFocused] = useState(false);
-  const [hovered, setHovered] = useState(false);
-  const [ready, setReady] = useState(false);
-  const idle = comicSupported && visible && !q && kind === 'all' && (focused || hovered);
-  const apart = idle && ready;
+  // iOS 点按钮或收起键盘都可能先触发 blur。筛选入口只跟随搜索状态，避免在 click 前收起。
+  const apart = comicSupported && visible && !q && kind === 'all';
 
   useEffect(() => {
     if (!visible || q) return;
@@ -281,11 +283,6 @@ function LibrarySearch({ visible, q, changeQuery, kind, setKind, submit, childre
     }, 400);
     return () => clearTimeout(t);
   }, [visible]);
-  useEffect(() => {
-    if (!idle) { setReady(false); return; }
-    const t = setTimeout(() => setReady(true), 2000);
-    return () => clearTimeout(t);
-  }, [idle]);
 
   const choose = id => {
     setKind(id);
@@ -301,10 +298,6 @@ function LibrarySearch({ visible, q, changeQuery, kind, setKind, submit, childre
       <h1>搜索</h1>
       <form className="search-box" data-glass-host="" data-apart={apart} role="search"
         onSubmit={e => { e.preventDefault(); submit(); }}
-        onPointerEnter={e => { if (e.pointerType === 'mouse') setHovered(true); }}
-        onPointerLeave={() => setHovered(false)}
-        onFocus={() => setFocused(true)}
-        onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}
         onClick={e => { if (!e.target.closest('button')) input.current?.focus(); }}>
         <SearchSurface apart={apart} />
         <div className="search-field">
@@ -476,7 +469,7 @@ export default function Search() {
               ? <button className="btn btn-ghost sm" onClick={() => { setByTag(false); setSubmitted(term); }}>按关键词搜索</button>
               : !remoteTerm && total > 0 && <button className="btn btn-ghost sm" onClick={() => setSubmitted(term)}>也在 {text.count + manga.count} 个源里搜</button>}
           </div>
-          <Failures errors={errors} />
+          <Failures errors={errors} retry={kind !== 'text' && manga.retry} />
           <ResultList books={filtered} term={listKey} limit={limit} onOpen={open} onMore={loadMore} />
           {kind !== 'text' && (manga.more || manga.page?.errors.length > 0) && <div className="search-next">
             <button type="button" className="btn" disabled={manga.page?.running || !manga.more} onClick={manga.more}>

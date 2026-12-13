@@ -81,9 +81,14 @@ const mocks = {
     }
   `,
   '/src/comic/library.js': `
-    export async function searchComics(term, {onResult, cursors}) {
+    export async function searchComics(term, {onResult, cursors, sourceIds}) {
       const [source, bad] = window.comics;
       const id = source.id;
+      if (sourceIds) {
+        window.calls.push(['retry',term,[...sourceIds]]);
+        onResult({source:bad,comics:[{id:'recovered',title:term+' · 补齐'}]});
+        return;
+      }
       window.calls.push(['comics', term, id, cursors ? [...cursors.keys()] : null]);
       if (!cursors) onResult({source:bad, comics:[], error:'超时'});
       if (term === '延迟') await new Promise(r => { window.resume = r; });
@@ -135,6 +140,7 @@ try {
     const history = () => page.evaluate(() => JSON.parse(localStorage.getItem('librarium.search') || '[]'));
     const box = page.locator('.search-hero .search-box');
     await box.waitFor();
+    if (mobile) assert.equal(await box.getAttribute('data-apart'), 'true', '空搜索框应立即显示筛选按钮');
     await input.focus();
     assert.equal(await box.evaluate(el => getComputedStyle(el).outlineStyle), 'none');
     await page.locator('.search-box[data-apart="true"]').waitFor();
@@ -158,14 +164,33 @@ try {
     await page.evaluate(() => document.getElementById('root').style.removeProperty('background'));
     console.log(width, 'search field red-channel difference', transmission);
     assert(transmission > 28, 'Search field lost the live background');
-    if (mobile) await comicDrop.tap();
-    else {
+    const scope = box.getByRole('button', {name:'取消类型筛选'});
+    if (mobile) {
+      // 直接点初始中心，避免定位器等待液滴动画结束，漏掉清空后短暂的触摸错位。
+      const tapDrop = ({x, y, width, height}) => page.touchscreen.tap(x + width / 2, y + height / 2);
+      for (const [i, name] of ['文字', '漫画'].entries()) {
+        await page.locator('.search-hero h1').tap();
+        assert(await input.evaluate(el => !el.matches(':focus')));
+        assert.equal(await box.getAttribute('data-apart'), 'true', '收起键盘后筛选按钮应保持可用');
+        await tapDrop(drops[i]);
+        assert.equal((await scope.innerText()).trim(), name);
+        assert.equal(await box.getAttribute('data-apart'), 'false');
+        assert(await input.evaluate(el => el.matches(':focus')));
+        await scope.tap();
+        assert.equal(await box.getAttribute('data-apart'), 'true');
+      }
+      await fill('星'); // 单字不触发远程搜索
+      assert.equal(await box.getAttribute('data-apart'), 'false');
+      await box.getByRole('button', {name:'清空'}).tap();
+      await tapDrop(drops[1]);
+      assert.equal((await scope.innerText()).trim(), '漫画');
+    } else {
       await input.press('Tab');
       await page.keyboard.press('Tab');
       assert(await comicDrop.evaluate(el => el.matches(':focus')));
       await page.keyboard.press('Enter');
     }
-    await box.getByRole('button',{name:'取消类型筛选'}).waitFor();
+    await scope.waitFor();
     assert(await input.evaluate(el => el.matches(':focus')));
     await input.press('Escape');
     assert.equal(await box.locator('.search-scope').count(), 0);
@@ -337,6 +362,18 @@ try {
     await page.getByRole('button', {name:'按关键词搜索'}).click();
     await stats.filter({hasText:'139'}).waitFor();
     assert.equal((await calls()).length,n+1);
+    const failed = page.locator('.remote-errors').first();
+    if (!await failed.evaluate(el=>el.open)) await failed.locator('summary').click();
+    await failed.getByRole('button',{name:'只重试失败的漫画源'}).click();
+    await stats.filter({hasText:'140'}).waitFor();
+    assert.deepEqual((await calls()).slice(n+1), [['retry','科幻',['bad']]]);
+    await choose('漫画');
+    assert.equal(await rows.count(),2);
+    assert.equal(await failed.count(),0);
+    await more.click();
+    await rows.nth(2).waitFor();
+    assert.deepEqual((await calls()).at(-1), ['comics','科幻','乙',['乙']]);
+    await choose('全部');
     if (mobile) {
       await page.setViewportSize({width:320,height:568});
       await page.evaluate(() => window.scrollTo(0,0));

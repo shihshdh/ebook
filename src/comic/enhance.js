@@ -33,6 +33,10 @@ export function enhanceTile(src, width, height, scale) {
   }
   // Blend weights live at source sample centres. A hard per-cell threshold
   // would make a diagonal flicker between linear and cubic at every cell.
+  // At 2× neither output pixel samples the centre of a one-pixel stroke.
+  // Recover mid-tone ink while leaving low-contrast paper texture linear.
+  const twice = scale === 2;
+  const threshold = twice ? 58 : 136, ramp = twice ? 74 : 52;
   const weight = new Float32Array(pixels);
   for (let k=0; k<pixels; k++) {
     let low=255, high=0;
@@ -44,7 +48,7 @@ export function enhanceTile(src, width, height, scale) {
         high=Math.max(high,value);
       }
     }
-    weight[k]=Math.min(1,Math.max(0,(high-low-136)/52));
+    weight[k]=Math.min(1,Math.max(0,(high-low-threshold)/ramp));
   }
   const xWeights = coefficients(width, scale), yWeights = coefficients(height, scale);
   const scratch = new Float32Array(stride * height);
@@ -92,6 +96,11 @@ export function enhanceTile(src, width, height, scale) {
     lum[i]=gray ? dst[k] : (54*dst[k] + 183*dst[k+1] + 19*dst[k+2]) / 256;
   }
   const step = stride * radius;
+  const edgeFloor = twice ? 95 : 140, edgeRange = twice ? 85 : 64;
+  const strength = twice ? 1.4 : 1.15;
+  // Let a stroke recover past its interpolated neighbours. The four source
+  // samples below still impose a hard per-channel bound, including on colour.
+  const recovery = twice ? 12 : 0;
   for (let i=0; i<lum.length; i++) {
     const x=i%stride, v=lum[i];
     const a=x<radius?v:lum[i-radius], b=x+radius>=stride?v:lum[i+radius];
@@ -103,9 +112,9 @@ export function enhanceTile(src, width, height, scale) {
     const left=x>=scale?lum[i-scale]:v, right=x+scale<stride?lum[i+scale]:v;
     const up=i>=far?lum[i-far]:v, down=i+far<lum.length?lum[i+far]:v;
     const contrast=Math.max(hi,left,right,up,down)-Math.min(lo,left,right,up,down);
-    const gain=Math.min(1,Math.max(0,(contrast-140)/64)) * Math.min(1,(hi-lo-36)/75) * 1.15;
+    const gain=Math.min(1,Math.max(0,(contrast-edgeFloor)/edgeRange)) * Math.min(1,(hi-lo-36)/75) * strength;
     const diff=(v-(a+b+c+d)*.25)*gain;
-    const change=Math.min(45,hi-v,Math.max(-45,lo-v,diff));
+    const change=Math.min(45,hi-v+recovery,Math.max(-45,lo-v-recovery,diff));
     const k=i*4;
     if (change === 0) continue;
     const wx=xWeights[x], wy=yWeights[center];

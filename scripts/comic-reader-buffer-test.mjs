@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readerBuffer } from '../src/comic/reader-buffer.js';
+import { frameForTurn, readerBuffer } from '../src/comic/reader-buffer.js';
 const tick = () => new Promise(r => setTimeout(r, 0));
 function setup(options = {}) {
   const tasks = [], disposed = [], snapshots = [];
@@ -80,4 +80,91 @@ test('large strips shrink the chapter window without dropping the near pages',as
   assert.deepEqual(tasks.slice(-2).map(t=>t.i),[9,8]);
   assert(!tasks.some(t=>t.i===13));
   pool.destroy();
+});
+
+test('single turns only advance through explicit requests in the current direction', () => {
+  const pages = { 4: { url: 'four' }, 5: { url: 'five' } };
+  assert.equal(frameForTurn(pages, 6, 3, [6, 5, 4]), 5);
+  assert.equal(frameForTurn(pages, 3, 6, [3, 4, 5]), 4);
+  assert.equal(frameForTurn(pages, 7, 3, [7, 6, 5]), 5);
+  assert.equal(frameForTurn(pages, 7, 5, [7, 6, 5]), 7, 'no replay of the painted page');
+  assert.equal(frameForTurn(pages, 6, 3, [6, 7, 6]), 6, 'direction changed');
+  assert.equal(frameForTurn(pages, 6, 3, []), 6, 'jump');
+  assert.equal(frameForTurn(pages, 6, null, [6, 5, 4]), 6, 'new chapter');
+  for (const target of [{ url: 'six' }, { error: 'offline' }]) {
+    assert.equal(frameForTurn({ ...pages, 6: target }, 6, 3, [6, 5, 4]), 6);
+  }
+});
+
+// Same network clock for both policies. A late intermediate frame counts as
+// visible movement, never as an on-time hit for the requested page.
+async function replayTurns(interval, delay, select) {
+  const jobs = new Set();
+  let now = -1800, pages = {}, target = 0, displayed = null, turns = [];
+  let lastChange = 0, longestStill = 0, hits = 0, starts = 0, peak = 0;
+  const pool = readerBuffer({
+    length: 48, ahead: 8, maxAheadPixels: 16 * 1024 * 1024,
+    change: next => { pages = next; }, dispose() {},
+    load: (i, { signal }) => new Promise((resolve, reject) => {
+      const job = { end: now + delay, finish: () => resolve({ url: 'p' + i, width: 1600, height: 2260 }) };
+      jobs.add(job);
+      starts++;
+      peak = Math.max(peak, jobs.size);
+      signal.addEventListener('abort', () => { jobs.delete(job); reject(signal.reason); }, { once: true });
+    }),
+  });
+  async function paint() {
+    await new Promise(resolve => setImmediate(resolve));
+    const frame = select(pages, target, displayed, turns);
+    if (!pages[frame]?.url || frame === displayed) return;
+    assert(frame <= target && (displayed == null || frame > displayed));
+    if (frame > 0) {
+      longestStill = Math.max(longestStill, now - lastChange);
+      lastChange = now;
+    }
+    displayed = frame;
+    pool.window(target, { pin: [displayed] });
+  }
+  async function advance(to) {
+    while (jobs.size) {
+      const end = Math.min(...Array.from(jobs, job => job.end));
+      if (end > to) break;
+      now = end;
+      for (const job of jobs) if (job.end === now) { jobs.delete(job); job.finish(); }
+      await paint();
+    }
+    now = to;
+  }
+  try {
+    pool.window(0);
+    await paint();
+    await advance(0);
+    assert.equal(displayed, 0);
+    for (let i = 1; i <= 16; i++) {
+      target = i;
+      turns = [i, ...turns.slice(0, 2)];
+      pool.window(target, { pin: [displayed] });
+      await paint();
+      await advance(interval * i);
+      if (displayed === target) hits++;
+    }
+    await advance(now + 4 * delay);
+    assert.equal(displayed, 16);
+    assert(peak <= 3);
+    return { hits, starts, peak, lastChange, longestStill };
+  } finally { pool.destroy(); }
+}
+
+test('slow pages keep moving during 16 rapid turns without extra requests or a later finish', async t => {
+  for (const [interval, delay] of [[670, 1200], [290, 900], [290, 1050], [290, 1200]]) {
+    const before = await replayTurns(interval, delay, (_, target) => target);
+    const after = await replayTurns(interval, delay, frameForTurn);
+    t.diagnostic(`${interval}ms / ${delay}ms: ${after.hits}/16 exact, longest still ${before.longestStill} -> ${after.longestStill}ms`);
+    assert.equal(after.hits, before.hits);
+    assert.equal(after.starts, before.starts);
+    assert.equal(after.lastChange, before.lastChange);
+    assert(after.longestStill <= before.longestStill);
+    if (interval === 290) assert(after.longestStill <= 600);
+    else assert.equal(after.hits, 16);
+  }
 });

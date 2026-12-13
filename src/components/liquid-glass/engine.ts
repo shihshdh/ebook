@@ -106,6 +106,8 @@ export type GlassLens = {
      * A painter that declares only `back` has no front layer (none is cleared or uploaded).
      */
     paint: (back: CanvasRenderingContext2D, front: CanvasRenderingContext2D) => void | boolean
+    /** A mobile tab track is already composited behind the glass. Its texture has only labels. */
+    dock?: { pull: number; pressure: number }
     refract: number
     magnify: number
     dispersion: number
@@ -979,6 +981,7 @@ uniform float uOutlineWidth;
 uniform sampler2D uBack, uFront;
 uniform float uTextured, uRefract, uMag, uDisp, uBlurCenter, uBlurEdge, uBlurShift, uFrost, uFrostBlur, uFrostMix;
 uniform float uFrostEdge, uSaturation, uBendCurve, uEdgeBand;
+uniform vec3 uDock;
 uniform vec2 uRadial;
 uniform vec4 uBezel;
 uniform float uBezelShine;
@@ -1490,7 +1493,10 @@ void main() {
       bendEdge = 1.0 - smoothstep(0.0, uBand, -fd);
     }
     vec2 magnified = local / (uMag * h + 1.0);
-    vec2 bend = -bendDir * refract * pow(bendEdge, bendCurve);
+    // The steep ends magnify passing symbols. Keep the flatter top and
+    // bottom from reflecting the label back onto itself.
+    float capPull = 1.0 - uDock.x * .57 * (1.0 - abs(bendDir.x));
+    vec2 bend = -bendDir * refract * capPull * pow(bendEdge, bendCurve);
     float split = uDisp * 0.35 * (1.0 - own);
     float lod = max(mix(uBlurCenter, uBlurEdge, pow(bendEdge, 1.3)) + blurShift, 0.0);
     vec2 at = uCenter + magnified;
@@ -1676,7 +1682,19 @@ void main() {
   }
   // ...and the line of a blob with its own glass, in its own shade.
   glass = mix(glass, vec3(uBlobLine.w), smoothstep(-uBlobLine.x - aa, -uBlobLine.x + aa, dist) * uBlobLine.y * own);
-  vec4 col = mix(outsideCol, vec4(clamp(glass, 0.0, 1.0), 1.0), mask * cover);
+  float opacity = 1.0;
+  if (uDock.x > 0.0) {
+    // Leave the real frosted bar visible. Cover both the original lettering
+    // and its refracted image so there is never a second set of glyphs.
+    float ink = smoothstep(.005, .14, textureLod(uBack, toUv(uCenter + local), 1.3).a);
+    vec3 delta = abs(seenThrough - uSurface);
+    ink = max(ink, smoothstep(.07, .23, max(delta.r, max(delta.g, delta.b))));
+    float rim = smoothstep(-2.4 * uCssPx, 0.0, dist);
+    float gleam = pow(abs(dot(dir, normalize(vec2(.72 + .55 * uDock.y, 1.0)))), 5.0);
+    glass = mix(glass, vec3(1.0), uDock.x * rim * gleam * (.32 + .58 * uDock.z));
+    opacity = mix(1.0, mix(.12, 1.0, max(ink, rim * (.52 + .48 * gleam))), uDock.x);
+  }
+  vec4 col = mix(outsideCol, vec4(clamp(glass, 0.0, 1.0) * opacity, opacity), mask * cover);
   // Front layer (selected labels) sits on the frosted pill and fades as the lens clears.
   vec4 fg = texture(uFront, gl_FragCoord.xy / uSize) * mask * cover * uFrost * step(0.5, uTextured);
   outColor = fg + col * (1.0 - fg.a);
@@ -2683,7 +2701,7 @@ function createEngine(): GlassEngine | null {
       const held = holds(p.held, part)
       if (pointer.active && Math.abs(pointer.x - m.screenX) <= m.width / 2 + POINTER_NEAR.reach && Math.abs(pointer.y - m.screenY) <= m.height / 2 + POINTER_NEAR.reach) p.near = now
       const away = lightOnly && now - p.near > POINTER_NEAR.after
-      fresh = !repaint && sized && held && (kept || away || now - p.at < REPAINT_EVERY)
+      fresh = sized && held && ((!!r.dock && !refresh) || (!repaint && (kept || away || now - p.at < REPAINT_EVERY)))
       if (!fresh) {
         // The page's picture, smaller where the frost never reads it at full size (BACK_SKIP),
         // and fitted to its canvas, so that it covers the glass's canvas exactly as before.
@@ -2844,6 +2862,7 @@ function createEngine(): GlassEngine | null {
       set('uReach', 0)
     }
     set('uTextured', r ? 1 : 0)
+    set('uDock', r?.dock ? m.strength : 0, r?.dock?.pull ?? 0, r?.dock?.pressure ?? 0)
     set('uRefract', r?.refract ?? 0)
     set('uMag', r?.magnify ?? 0)
     set('uDisp', r?.dispersion ?? 0)

@@ -13,7 +13,7 @@ import FeedbackButton from '../components/FeedbackButton.jsx';
 import Icon from '../components/Icon.jsx';
 import { haptic, onBackButton, mobileUI, isIOS, setImmersive } from '../lib/native.js';
 import { recentPages } from '../comic/recent-pages.js';
-import { readerBuffer } from '../comic/reader-buffer.js';
+import { frameForTurn, readerBuffer } from '../comic/reader-buffer.js';
 import { acctKey } from '../lib/accounts.js';
 import { useComicSources } from '../comic/sources.js';
 import { comicDetails, chaptersOf, chapterImages, prefetchChapter, chapterPageLoader, getProgress, saveProgress, readPath } from '../comic/library.js';
@@ -140,6 +140,9 @@ export default function ComicReader() {
   const [pages, setPages] = useState({});     // 第几张 → { url } | { error }
   const ratios = useRef({});                    // 第几张 → 高 / 宽（放掉的图占位用）
   const [cur, setCur] = useState(0);
+  // 只记单页翻动实际请求的目标和前两张，与缓冲区保留的后两张对应。
+  const [turns, setTurns] = useState([]);
+  useEffect(() => { setTurns(last => last.length ? [] : last); }, [images, prefs.mode, prefs.rtl, spread]);
   const [displayed, setDisplayed] = useState(null);
   const [displayedURL, setDisplayedURL] = useState('');
   const paintedCurrent = displayedURL && pages[displayed]?.url === displayedURL;
@@ -275,6 +278,7 @@ export default function ComicReader() {
     const loadPage = chapterPageLoader(sourceId, comicId, epId, images, indices => pool.forgetErrors(indices), recent);
     const pool = readerBuffer({ length: images.length, ahead: compactBuffer ? 4 : 8,
       maxAheadPixels: (compactBuffer ? 8 : 16) * 1024 * 1024,
+      warm: loadPage.warm,
       load: async (i, { signal, front }) => {
         const url = await loadPage(i, { signal, front });
         try { return await preparedPage(url, signal, front || Math.abs(i - curRef.current) <= 1); }
@@ -315,22 +319,31 @@ export default function ComicReader() {
   const pendingPage = !currentReady || !secondMissing ? cur : cur + 1;
   const failedPage = pages[cur]?.error ? cur : secondMissing && pages[cur + 1]?.error ? cur + 1 : null;
 
+  // 连翻时让迟到的图片跟上手势。cur 仍是最终目标，进度和书签始终跟随已上屏的图片。
+  const framePage = prefs.mode === 'page' && !spread && paintedCurrent
+    ? frameForTurn(pages, cur, displayed, turns) : cur;
   // Keep the last painted page until all images of the next spread have loaded.
   // Stable image nodes prevent a decoded page being replaced by a blank <img>.
   const showPrepared = () => {
     if (prefs.mode !== 'page' || !stage.current || loadedKey.current !== `${id}:${at}`) return;
-    const wanted = [cur, ...(spread && cur + 1 < (images?.length || 0) ? [cur + 1] : [])];
-    if (wanted.every(i => { const im = stage.current.querySelector(`[data-image="${i}"]`); return im?.complete && im.naturalWidth > 0 && im.src === pages[i]?.url; })) { setDisplayedURL(pages[cur].url); setDisplayed(cur); }
+    const wanted = [framePage, ...(spread && cur + 1 < (images?.length || 0) ? [cur + 1] : [])];
+    if (wanted.every(i => {
+      const im = stage.current.querySelector(`[data-image="${i}"]`);
+      return im?.complete && im.naturalWidth > 0 && im.src === pages[i]?.url;
+    })) {
+      setDisplayedURL(pages[framePage].url);
+      setDisplayed(framePage);
+    }
   };
-  useEffect(showPrepared, [cur, pages, spread, prefs.mode]);
+  useEffect(showPrepared, [cur, framePage, pages, spread, prefs.mode]);
 
-  // Near the end, warm a full opening spread unless data or memory is constrained.
+  // Warm the next chapter's opening pages when reading forward.
   useEffect(() => {
     const next = chapters[at + 1];
     if (loadedKey.current === `${id}:${at}` && images && currentReady && next && direction.current > 0 && cur >= Math.max(0, images.length - 5)) {
-      prefetchChapter(sourceId, comicId, next.id, 0, { spread: spread && !compactBuffer, recent });
+      prefetchChapter(sourceId, comicId, next.id, 0, { recent });
     }
-  }, [images, currentReady, cur, at, chapters, sourceId, comicId, id, spread, recent]);
+  }, [images, currentReady, cur, at, chapters, sourceId, comicId, id, recent]);
 
   // 进度
   useEffect(() => {
@@ -379,7 +392,11 @@ export default function ComicReader() {
     const n = spread && d < 0 && page === 1 ? 0 : page + d * (spread ? 2 : 1);
     if (n >= images.length) go(at + 1);
     else if (n < 0) go(at - 1, -1);
-    else { curRef.current = n; setCur(n); if (scrollMode) scroller.current?.querySelector(`[data-page="${n}"]`)?.scrollIntoView({ block: 'start' }); }
+    else {
+      if (!scrollMode && !spread) setTurns(last => [n, ...last.slice(0, 2)]);
+      curRef.current = n; setCur(n);
+      if (scrollMode) scroller.current?.querySelector(`[data-page="${n}"]`)?.scrollIntoView({ block: 'start' });
+    }
   }, [images, go, at, spread, scrollMode]);
 
   const toggleBookmark = useCallback(async () => {
@@ -522,13 +539,14 @@ export default function ComicReader() {
   };
 
   const jump = (i) => {
+    setTurns([]);
     curRef.current = i; setCur(i);
     if (scrollMode) scroller.current?.querySelector(`[data-page="${i}"]`)?.scrollIntoView({ block: 'start' });
   };
 
   const next = chapters[at + 1];
   const staged = new Map(carry.map((p, i) => [p.url, { ...p, i: null, visible: !paintedCurrent, second: carry.length > 1 && i === 1 }]));
-  const stagedIndices = new Set([displayed, ...(spread && displayed != null ? [displayed + 1] : []), cur, cur + 1, ...(spread ? [cur + 2, cur + 3] : [])]);
+  const stagedIndices = new Set([displayed, ...(spread && displayed != null ? [displayed + 1] : []), framePage, cur + 1, ...(spread ? [cur + 2, cur + 3] : [])]);
   if (touchUI && !scrollMode && !spread) stagedIndices.add(cur - 1);
   for (const i of stagedIndices) {
     if (i == null || i < 0 || i >= (images?.length || 0) || !pages[i]?.url) continue;

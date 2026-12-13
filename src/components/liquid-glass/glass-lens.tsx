@@ -33,6 +33,7 @@
 import { useEffect, useRef } from 'react'
 
 import { drawAround } from './dom-snapshot'
+import { dockContact, dockPull, dockShape } from './dock-shape'
 import { GlassStyles } from './glass-layer'
 import { SPRINGS, clamp, getGlassEngine, lerp, stepSpring, surfaceColorOf, type GlassView, type Rgb, type Spring } from './engine'
 
@@ -111,7 +112,9 @@ function paintOptions(
       drawSvg(front, el, selectedColor, x, y, r.width, r.height, redraw)
       return
     }
-    if (st.display !== 'contents' && r.width > 1 && r.height > 1) {
+    // Keep the dock texture transparent between labels. The actual track,
+    // including the colours behind it, stays visible through the shader.
+    if (!(el === root && el.classList.contains('lg-tabbar')) && st.display !== 'contents' && r.width > 1 && r.height > 1) {
       const radius = Math.min(parseFloat(st.borderTopLeftRadius) || 0, r.width / 2, r.height / 2)
       if (visible(st.backgroundColor)) {
         back.beginPath()
@@ -177,6 +180,16 @@ export function GlassLens({ value, orientation, disabled = false, managed = fals
     const engine = disabled ? null : getGlassEngine()
     if (!canvas || !root || !ctx || !engine) return
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const dock = managed && root.classList.contains('lg-tabbar')
+    let pull = 0
+    let pointerX = 0
+    let contact: ReturnType<typeof dockContact> | null = null
+    const force: Spring = { x: .22, v: 0 }
+    const lagLeft: Spring = { x: 0, v: 0 }
+    const lagRight: Spring = { x: 0, v: 0 }
+    const tail = { omega: 33, zeta: .62 }
+    const leading = { omega: 45, zeta: .77 }
+    const pressureSpring = { omega: 30, zeta: .84 }
 
     let target: Box | null = null
     let active = false
@@ -233,12 +246,25 @@ export function GlassLens({ value, orientation, disabled = false, managed = fals
       mr.x = b.r ?? Math.min(b.w, b.h) / 2
       mx.v = my.v = mw.v = mh.v = mr.v = 0
     }
-    const options = () =>
+    const options = (a = root.getBoundingClientRect()) =>
       [...root.querySelectorAll<HTMLElement>('[role="radio"], [role="tab"], [data-tab]')].map((el) => {
-        const a = root.getBoundingClientRect()
         const b = el.getBoundingClientRect()
         return { el, x: b.left - a.left + b.width / 2, y: b.top - a.top + b.height / 2, w: b.width, h: b.height }
       })
+    // The fixed mobile dock does not move under the finger. Re-measure on
+    // the next gesture, never on each sample or each spring frame.
+    let trackBox: DOMRect | null = null
+    let trackItems: ReturnType<typeof options> | null = null
+    const releasePointer = () => {
+      contact = null
+      finger = -1
+      pressed = false
+      dragX = dragY = null
+      trackBox = trackItems = null
+      removeEventListener('pointermove', onMove)
+      removeEventListener('pointerup', onUp)
+      removeEventListener('pointercancel', onUp)
+    }
     const isColumn = (list: ReturnType<typeof options>) =>
       list.length >= 2 &&
       Math.min(...list.map((o) => o.x + o.w / 2)) > Math.max(...list.map((o) => o.x - o.w / 2)) &&
@@ -276,6 +302,9 @@ export function GlassLens({ value, orientation, disabled = false, managed = fals
     }
     const stop = () => {
       active = false
+      pull = 0
+      lagLeft.x = lagLeft.v = lagRight.x = lagRight.v = force.v = 0
+      force.x = .22
       press.x = press.v = 0
       apart = leaving = false
       bud.x = 1
@@ -312,17 +341,33 @@ export function GlassLens({ value, orientation, disabled = false, managed = fals
         let goal: Box = target
         const dragging = dragX !== null || dragY !== null
         if (dragging) {
-          const all = options()
+          const all = trackItems ?? options()
           const px = dragX ?? mx.x
           const py = dragY ?? my.x
           const near = nearest(px, py, all)
           if (near && all.length) goal = clampGoal(px, py, all, near, target.r)
+          if (dock && near) goal.y += 3.5 * Math.tanh((py - near.y) / 22)
         } else if (apart) goal = { x: mx.x, y: my.x, w: mw.x, h: mh.x, r: target.r } // Let go, it stays where it appeared.
         const spring = dragging ? SPRINGS.drag : SPRINGS.slide
-        // Navigation follows the latest pointer sample even on reversal. Keep the
-        // upstream press, release and stretch springs and all shader settings.
-        if (managed && dragging) { mx.x = goal.x; mx.v = 0 }
+        const direct = managed && dragging && (!dock || moved)
+        const dx = goal.x - mx.x
+        if (direct) { mx.x = goal.x; mx.v = 0 }
         const a = stepSpring(mx, goal.x, spring, dt)
+        const previous = pull
+        let deforming = false
+        if (dock) {
+          pull = dockPull(previous, direct ? (goal.x - pointerX) / Math.max(.006, dt) : mx.v, dt)
+          if (direct) pointerX = goal.x
+          // Stretch behind the finger. The old tail springs back independently
+          // when the user reverses, without moving the centre off the pointer.
+          const left = stepSpring(lagLeft, Math.max(0, pull), pull > 0 ? tail : leading, dt)
+          const right = stepSpring(lagRight, Math.max(0, -pull), pull < 0 ? tail : leading, dt)
+          const pressure = stepSpring(force, contact?.sample(performance.now()) ?? .22, pressureSpring, dt)
+          deforming = left || right || pressure
+        }
+        // A stationary press has no spring motion. Repaint the first sample
+        // after a pause and the final frame as the capsule relaxes.
+        const shapeChanged = dock && (deforming || pull !== previous || (direct && dx !== 0))
         const b = stepSpring(my, goal.y, spring, dt)
         const c = stepSpring(mw, goal.w, spring, dt)
         const d = stepSpring(mh, goal.h, spring, dt)
@@ -342,7 +387,7 @@ export function GlassLens({ value, orientation, disabled = false, managed = fals
           stop()
           return false
         }
-        const moving = a || b || c || d || e || f || g
+        const moving = a || b || c || d || e || f || g || shapeChanged
         // The lens has landed, and stays for as long as its light does: handed back to the flat
         // highlight sooner, the rest of the light would go out in one frame.
         if (!moving && !pressed && !apart && !engine.lit(view)) stop()
@@ -357,17 +402,19 @@ export function GlassLens({ value, orientation, disabled = false, managed = fals
         const p = clamp(press.x, -0.12, 1.15)
         const pc = clamp(press.x)
         const frost = 1 - pc
-        const padX = 16
+        const padX = dock ? 24 : 16
         // Room for the larger of the lens and its target: it may travel between sizes.
         const tall = Math.max(target.h, mh.x)
         const padTop = Math.round(tall * 0.3 + 6)
         const padBottom = Math.round(tall * 1.1 + 8)
-        const box = root.getBoundingClientRect()
+        const box = trackBox ?? root.getBoundingClientRect()
         // The optics follow the lens's own height, so they scale as it changes size.
         const unit = (mh.x / OPTION_UNITS) * s
         const swell = 1 + TRAVEL_H * p
-        const hx = (mw.x / 2) * (1 + TRAVEL_W * p) * s
-        const hy = (mh.x / 2) * swell * s
+        const pressure = clamp(force.x)
+        const shape = dock ? dockShape(mw.x, mh.x, p, pull, mx.x - target.x, pressure, lagLeft.x, lagRight.x) : null
+        const hx = (shape?.hx ?? (mw.x / 2) * (1 + TRAVEL_W * p)) * s
+        const hy = (shape?.hy ?? (mh.x / 2) * swell) * s
         const bevel = lerp(OPTION_UNITS * 0.42, 62 * OPTICS, pc)
         const pill = target.r === null
         // The highlight's corners, growing with the glass; a pill stays a pill.
@@ -375,27 +422,31 @@ export function GlassLens({ value, orientation, disabled = false, managed = fals
         return {
           left: -padX,
           top: -padTop,
-          width: root.offsetWidth + 2 * padX,
-          height: root.offsetHeight + padTop + padBottom,
+          width: (trackBox?.width ?? root.offsetWidth) + 2 * padX,
+          height: (trackBox?.height ?? root.offsetHeight) + padTop + padBottom,
           unit,
           cx: padX + mx.x,
           cy: padTop + my.x,
           hx,
           hy,
           radius,
+          corners: shape ? [shape.left, shape.right, shape.right, shape.left] : undefined,
           bodyX: 0,
           // Shading deeper than a square corner would meet in diagonal seams: the bevel stays
           // within the corner, and the bend keeps the depth it has on a pill.
           bevel: pill ? bevel : Math.min(bevel, (radius / unit) * 1.2),
           band: pill ? undefined : bevel * 0.35,
-          shadow: 0.12 * lerp(0.55, 1, pc),
+          shadow: (dock ? .085 : .12) * lerp(0.55, 1, pc),
           shadowSoftness: 34 * OPTICS * lerp(0.6, 1, pc),
           shadowOffset: 22 * OPTICS * lerp(0.5, 1, pc),
           strength: pc,
           color,
           surface,
+          tune: dock ? { rim: .72 + pressure * .58, reflection: .36, inner: .65, caustic: .72, bendDepth: .82 } : undefined,
+          outline: dock ? { color: [.85, .93, 1], alpha: pc * (.14 + .2 * pressure), width: .7 } : undefined,
           edgeClear: 0,
           refraction: {
+            dock: dock ? { pull, pressure } : undefined,
             paint: (back, front) => {
               back.translate(padX, padTop)
               front.translate(padX, padTop)
@@ -404,11 +455,11 @@ export function GlassLens({ value, orientation, disabled = false, managed = fals
                 engine.wake()
               })
             },
-            refract: lerp(6, 37, pc) * OPTICS * lerp(0.06, 1, pc),
-            magnify: 0.12 * pc,
-            dispersion: 0.12 * pc,
-            blurCenter: lerp(0.35, 4, frost),
-            blurEdge: lerp(2.2, 4, frost),
+            refract: lerp(6, dock ? 15 + 13 * pressure + 4 * Math.abs(pull) : 37, pc) * OPTICS * lerp(0.06, 1, pc),
+            magnify: (dock ? .065 + .078 * pressure : 0.12) * pc,
+            dispersion: (dock ? .14 + .17 * pressure : 0.12) * pc,
+            blurCenter: lerp(dock ? 0 : 0.35, 4, frost),
+            blurEdge: lerp(dock ? 1.25 : 2.2, 4, frost),
             frost,
           },
           cursorLight: true,
@@ -439,9 +490,7 @@ export function GlassLens({ value, orientation, disabled = false, managed = fals
       lost: () => {
         clearTimeout(holdTimer)
         clearTimeout(graceTimer)
-        pressed = false
-        finger = -1
-        dragX = dragY = null
+        releasePointer()
         stop()
       },
     }
@@ -455,9 +504,10 @@ export function GlassLens({ value, orientation, disabled = false, managed = fals
       if (b.width < 2 || b.height < 2) return null
       const c = engine.resolveColor(getComputedStyle(hl).backgroundColor)
       color = [c[0], c[1], c[2]]
-      const s = engine.resolveColor(surfaceColorOf(root.parentElement))
-      surface = [s[0], s[1], s[2]]
-      const t = engine.resolveColor(getComputedStyle(root).backgroundColor)
+      const style = getComputedStyle(root)
+      const s = engine.resolveColor((dock && style.getPropertyValue('--lg-bg').trim()) || surfaceColorOf(root.parentElement))
+      surface = dock ? [lerp(s[0], c[0], .58), lerp(s[1], c[1], .58), lerp(s[2], c[2], .58)] : [s[0], s[1], s[2]]
+      const t = engine.resolveColor(style.backgroundColor)
       track = [lerp(s[0], t[0], t[3]), lerp(s[1], t[1], t[3]), lerp(s[2], t[2], t[3])]
       const st = getComputedStyle(el)
       if (!active) selectedColor = st.color
@@ -472,6 +522,7 @@ export function GlassLens({ value, orientation, disabled = false, managed = fals
       const keepColor = selectedColor
       const old = target
       const next = measure()
+      if (dock) view.dirty = true
       const same =
         !!next &&
         !!old &&
@@ -490,7 +541,9 @@ export function GlassLens({ value, orientation, disabled = false, managed = fals
       }
       if (!slide || byKey || !next || !old || !view.visible || reduced.matches) {
         target = next
+        if (dock && !next && pressed) releasePointer()
         if (active && !pressed) stop()
+        if (dock && !next) engine.wake()
         return
       }
       selectedColor = keepColor
@@ -505,8 +558,8 @@ export function GlassLens({ value, orientation, disabled = false, managed = fals
     let downX = 0
     let downY = 0
     let moved = false
-    const localX = (e: PointerEvent) => e.clientX - root.getBoundingClientRect().left
-    const localY = (e: PointerEvent) => e.clientY - root.getBoundingClientRect().top
+    const localX = (e: PointerEvent) => e.clientX - (trackBox ?? root.getBoundingClientRect()).left
+    const localY = (e: PointerEvent) => e.clientY - (trackBox ?? root.getBoundingClientRect()).top
     // Glass appears under a press held on another option: it grows out of the press, already
     // clear, while the selected highlight fades. Nothing is chosen until the press is let go.
     const appear = () => {
@@ -540,12 +593,19 @@ export function GlassLens({ value, orientation, disabled = false, managed = fals
     }
     const onMove = (e: PointerEvent) => {
       if (e.pointerId !== finger) return
+      contact?.update(e)
       const x = localX(e)
       const y = localY(e)
-      if (!moved && Math.abs(vertical ? y - downY : x - downX) < 4) return
+      if (!moved && Math.abs(vertical ? y - downY : x - downX) < (dock ? 6 : 4)) {
+        if (contact) engine.wake()
+        return
+      }
       moved = true
       if (vertical) dragY = y
-      else dragX = x
+      else {
+        dragX = x
+        if (dock) dragY = y
+      }
       // Dragged before it was held long enough: the glass appears now.
       if (holdTimer) {
         clearTimeout(holdTimer)
@@ -555,14 +615,9 @@ export function GlassLens({ value, orientation, disabled = false, managed = fals
     }
     const onUp = (e: PointerEvent) => {
       if (e.pointerId !== finger) return
-      finger = -1
-      removeEventListener('pointermove', onMove)
-      removeEventListener('pointerup', onUp)
-      removeEventListener('pointercancel', onUp)
       clearTimeout(holdTimer)
       holdTimer = 0
-      pressed = false
-      if (moved && (dragX !== null || dragY !== null) && e.type === 'pointerup') {
+      if (!dock && moved && (dragX !== null || dragY !== null) && e.type === 'pointerup') {
         const near = nearest(dragX ?? mx.x, dragY ?? my.x)
         if (!managed && near && !near.el.querySelector('[data-glass-highlight]')) {
           near.el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }))
@@ -575,13 +630,13 @@ export function GlassLens({ value, orientation, disabled = false, managed = fals
         if (e.type === 'pointercancel') leave()
         else graceTimer = window.setTimeout(leave, GRACE)
       }
-      dragX = dragY = null
+      releasePointer()
       engine.wake()
     }
     const onDown = (e: PointerEvent) => {
       byKey = false
       if (e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return
-      if (e.button !== 0 || finger !== -1 || reduced.matches || !target || !view.visible) return
+      if (e.button !== 0 || (dock && !e.isPrimary) || finger !== -1 || reduced.matches || !target || !view.visible) return
       const option = e.target instanceof Element ? e.target.closest('[role="radio"], [role="tab"], [data-tab]') : null
       if (!option) return
       clearTimeout(holdTimer)
@@ -589,16 +644,28 @@ export function GlassLens({ value, orientation, disabled = false, managed = fals
       // A new press ends glass that was on its way out.
       if (leaving) stop()
       syncOrientation()
+      if (dock && !active) sync(false)
       pressed = true
       finger = e.pointerId
       moved = false
+      if (dock) {
+        contact = dockContact(e)
+        trackBox = root.getBoundingClientRect()
+        trackItems = options(trackBox)
+        view.dirty = true
+      }
       downX = localX(e)
       downY = localY(e)
+      pointerX = downX
       // The glass opens where the press lands. On the selected option the lens opens in place,
       // at once. On another, a quick click sends the lens travelling as ever; held (HOLD) or
       // dragged, the press has glass appear under it.
       const other = !active && !option.querySelector('[data-glass-highlight]') && !option.matches(':disabled, [aria-disabled="true"], [data-disabled]')
-      if (other) holdTimer = window.setTimeout(appear, HOLD)
+      if (dock) {
+        // A tap travels from the previous tab. A drag takes over immediately.
+        dragX = nearest(downX, downY, trackItems!)?.x ?? downX
+        start()
+      } else if (other) holdTimer = window.setTimeout(appear, HOLD)
       else start()
       addEventListener('pointermove', onMove)
       addEventListener('pointerup', onUp)
@@ -612,6 +679,7 @@ export function GlassLens({ value, orientation, disabled = false, managed = fals
       if (finger !== -1) e.preventDefault()
     }
     root.addEventListener('pointerdown', onDown)
+    if (dock) root.addEventListener('lostpointercapture', onUp)
     root.addEventListener('keydown', onKey, { capture: true })
     root.addEventListener('dragstart', onDragStart)
     const touchAction = root.style.touchAction
@@ -623,6 +691,11 @@ export function GlassLens({ value, orientation, disabled = false, managed = fals
     })
     io.observe(root)
     const ro = new ResizeObserver(() => {
+      if (dock && (active || pressed)) {
+        releasePointer()
+        stop()
+        engine.wake()
+      }
       syncOrientation()
       if (!active) sync(false)
     })
@@ -636,11 +709,10 @@ export function GlassLens({ value, orientation, disabled = false, managed = fals
       ro.disconnect()
       mo.disconnect()
       root.removeEventListener('pointerdown', onDown)
+      if (dock) root.removeEventListener('lostpointercapture', onUp)
       root.removeEventListener('keydown', onKey, { capture: true })
       root.removeEventListener('dragstart', onDragStart)
-      removeEventListener('pointermove', onMove)
-      removeEventListener('pointerup', onUp)
-      removeEventListener('pointercancel', onUp)
+      releasePointer()
       clearTimeout(holdTimer)
       clearTimeout(graceTimer)
       fade?.cancel()

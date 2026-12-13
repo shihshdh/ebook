@@ -2,7 +2,7 @@
 // Keep Blobs in memory, never shared object URLs: each mounted consumer owns its URL.
 // low：屏幕外的（拼贴、书墙下面几张、光盘两边）同时最多几张。以前只给 1 张，屏幕外的排成一条队一张一张往外挤
 // （实测冷启动 40 秒里只发出 28 个图片请求，一张其实只要 1–1.5 秒）；屏幕上的照样随时插到最前面
-export function coverLoader({ load, save, remove, fetch, max = 6, perHost = 2, visiblePerHost = perHost, low = 1, keep = 120, timeout = 8000, failedFor = 3000 }) {
+export function coverLoader({ load, save, remove, fetch, max = 6, perHost = 2, visiblePerHost = perHost, low = 1, keep = 120, timeout = 8000, failedFor = 3000, settle = 0 }) {
   const cache = new Map(), pending = new Map(), failures = new Map(), queue = [], hosts = new Map();
   // 写入和坏图删除按地址串行，避免较慢的 WebKit 字节回退迟于删除才写回。
   const writes = new Map(), invalid = new Set();
@@ -21,6 +21,9 @@ export function coverLoader({ load, save, remove, fetch, max = 6, perHost = 2, v
     if (remove) persist(key, () => remove(key));
   }
   let active = 0, background = 0;
+  // Let a newly visible row claim the just-freed slots before filling them
+  // with offscreen work. Visibility changes still pump the queue immediately.
+  let resumeAt = 0, resume;
   // 同一批挂载的封面会按 DOM 列序依次读完磁盘。合并调度，按可见性及书目序号填满本批空位。
   let scheduled = false;
   function schedule() {
@@ -29,6 +32,9 @@ export function coverLoader({ load, save, remove, fetch, max = 6, perHost = 2, v
     setTimeout(() => { scheduled = false; pump(); }, 0);
   }
   const wanted = h => !h?.wanted || h.wanted();
+  // A dropped transport can recover on the next connection. A rejected HTTP
+  // response, timeout or invalid image keeps the normal cooldown.
+  const dropped = error => /^(?:network|failed to fetch|network request failed)$|ECONNRESET|socket hang up|connection (?:was lost|reset)|network connection lost|连接被重置|网络连接已中断/i.test(error?.message);
   // 0 预取，1 邻近，2 可见，3 当前选中。多个订阅共享其中最高的优先级。
   const priority = job => {
     let level = -1, order = Infinity;
@@ -52,6 +58,10 @@ export function coverLoader({ load, save, remove, fetch, max = 6, perHost = 2, v
           job.reject(new DOMException('封面已不需要', 'AbortError'));
           continue;
         }
+        if (level < 2 && settle && resumeAt > Date.now()) {
+          resume ??= setTimeout(() => { resume = undefined; pump(); }, resumeAt - Date.now());
+          continue;
+        }
         // 额外位置仅给当前屏内的封面，预取仍受原有的主机上限和后台总量限制。
         if ((hosts.get(job.host) || 0) >= (level >= 2 ? visiblePerHost : perHost) || (!level && background >= low)) continue;
         if (level > best || (level === best && order < first)) {
@@ -72,7 +82,16 @@ export function coverLoader({ load, save, remove, fetch, max = 6, perHost = 2, v
           job.resolve(blob);
           persist(job.key, () => save(job.key, blob));
         }, job.reject)
-        .finally(() => { clearTimeout(timer); active--; if (isLow) background--; hosts.set(job.host, hosts.get(job.host) - 1); schedule(); });
+        .finally(() => {
+          clearTimeout(timer);
+          if (settle && best >= 2) resumeAt = Date.now() + settle;
+          active--;
+          if (isLow) background--;
+          const left = hosts.get(job.host) - 1;
+          if (left) hosts.set(job.host, left);
+          else hosts.delete(job.host);
+          if (queue.length) schedule();
+        });
     }
   }
   // 对同一地址只读一次磁盘。源切换或列表复用时，直接返回已经命中的备用封面。
@@ -104,7 +123,9 @@ export function coverLoader({ load, save, remove, fetch, max = 6, perHost = 2, v
       }
       return hit.promise;
     }
-    if (Date.now() - (failures.get(key) || 0) < failedFor) return Promise.reject(new Error('封面稍后重试'));
+    const failed = failures.get(key);
+    if (failed && Date.now() < failed.until) return Promise.reject(new Error('封面稍后重试'));
+    failures.delete(key);
     const job = { key, sourceId, url, users: [{ near, hooks }], running: false, host: (() => { try { return new URL(url).host; } catch { return sourceId; } })() };
     job.promise = (hooks?.checked ? Promise.resolve(null) : stored(key)).then(saved => saved || new Promise((resolve, reject) => {
       Object.assign(job, { resolve, reject });
@@ -112,7 +133,13 @@ export function coverLoader({ load, save, remove, fetch, max = 6, perHost = 2, v
       for (const { hooks } of job.users) hooks?.queued?.();
       schedule();
     })).then(blob => remember(key, blob), error => {
-      if (job.running) failures.set(key, Date.now());
+      if (job.running) {
+        const now = Date.now();
+        const early = dropped(error) && failedFor > 650 && !(failed?.normalUntil > now);
+        failures.set(key, { sourceId, until: now + (early ? 650 : failedFor), normalUntil: now + failedFor });
+        while (failures.size > keep) failures.delete(failures.keys().next().value);
+        if (early) throw Object.assign(new Error('封面连接中断'), { retryAfterMs: 700 });
+      }
       throw error;
     }).finally(() => { if (pending.get(key) === job) pending.delete(key); });
     pending.set(key, job);
@@ -143,6 +170,9 @@ export function coverLoader({ load, save, remove, fetch, max = 6, perHost = 2, v
     return selected(key, blob);
   };
   get.refresh = () => { if (queue.length) schedule(); };
+  get.retrySource = sourceId => {
+    for (const [key, failure] of failures) if (failure.sourceId === sourceId) failures.delete(key);
+  };
   return get;
 }
 
@@ -161,11 +191,15 @@ export function firstCover(candidates, get, { stagger = 700, wanted = () => true
       const c = candidates[next++]; active++;
       let queued = false;
       const hooks = { wanted: () => !done && wanted(), queued: () => { queued = true; clearTimeout(timer); }, started: () => { if (queued) { queued = false; arm(); } } };
-      Promise.resolve().then(() => get(c, hooks)).then(blob => { if (!done) { done = true; clearTimeout(timer); resolve(blob); } }, () => {
+      Promise.resolve().then(() => get(c, hooks)).then(blob => { if (!done) { done = true; clearTimeout(timer); resolve(blob); } }, error => {
         active--;
         if (done) return;
         if (!wanted()) { done = true; clearTimeout(timer); reject(new DOMException('封面已不需要', 'AbortError')); return; }
-        if (next >= candidates.length && !active) { done = true; clearTimeout(timer); reject(new Error('没有取得到的封面')); }
+        if (next >= candidates.length && !active) {
+          done = true;
+          clearTimeout(timer);
+          reject(candidates.length === 1 && error?.retryAfterMs ? error : new Error('没有取得到的封面'));
+        }
         else launch();
       });
       arm();

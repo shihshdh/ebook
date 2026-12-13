@@ -5,6 +5,7 @@
 import sandboxCode from './sandbox.js?inline-script';
 import { nativeRequest, mobileOS } from '../../lib/native.js';
 import { checkUrl } from '../policy.js';
+import { sourceError } from '../request-budget.js';
 
 const CSP = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:";
 let srcdoc = '';
@@ -12,6 +13,17 @@ const docOf = () => srcdoc || (srcdoc = `<!doctype html><meta charset="utf-8"><m
 
 const bufferOf = (u8) => u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength);
 const charsetOf = (type) => /charset\s*=\s*["']?([^\s;"']+)/i.exec(type || '')?.[1];
+
+// 内置 MangaDex 用 fetchBytes 读 JSON。错误网页有时也是 200，不能直接交给源脚本解析。
+function checkMangaDexResponse({ status, headers, bytes }) {
+  if (status === 403) throw new Error('MangaDex 拒绝访问（403），请切换漫画源');
+  if (status === 429) throw new Error('MangaDex 请求过于频繁（429），请稍后再试');
+  const start = new TextDecoder().decode(bytes.subarray(0, 512)).trimStart();
+  if (/^<(?:!doctype\s+html\b|html\b|head\b|body\b)/i.test(start) ||
+      (start.startsWith('<') && /^text\/html\b/i.test(headers['content-type']))) {
+    throw new Error('MangaDex 返回了网页，暂时无法读取漫画数据，请稍后再试或切换漫画源');
+  }
+}
 
 // 所有沙箱共用一个 message 监听：按 event.source 找到是哪个沙箱发来的
 const byWindow = new Map();
@@ -73,7 +85,7 @@ export class Sandbox {
         return;
       case 'result': {
         const p = this.pending.get(m.id);
-        if (p) m.error ? p.reject(new Error(m.error)) : p.resolve(m.value);
+        if (p) m.error ? p.reject(sourceError(String(m.error), this.meta?.key, mobileOS)) : p.resolve(m.value);
         return;
       }
       case 'http':
@@ -94,13 +106,19 @@ export class Sandbox {
   /** 替沙箱发请求。返回 Venera 的格式：{ status, headers, body }，body 按 req.bytes 给 ArrayBuffer 或文字 */
   async http(req, { signal } = {}) {
     const url = checkUrl(req.url, { allowPrivate: this.allowPrivate });
+    const method = req.method || 'GET';
+    const mangaDex = method === 'GET' && url.startsWith('https://api.mangadex.org/');
+    let headers = req.headers || {};
+    if (mangaDex && !Object.keys(headers).some(k => k.toLowerCase() === 'accept'))
+      headers = { ...headers, Accept: 'application/json' };
     let body = req.body;
     if (body instanceof Uint8Array) body = new TextDecoder().decode(body);   // 原生桥接只收文字请求体
     this.inflight = (this.inflight || 0) + 1;
     let res;
-    try { res = await nativeRequest({ url, method: req.method || 'GET', headers: req.headers || {}, body: body ?? undefined, raw: true, signal, timeout: 25000 }); }
+    try { res = await nativeRequest({ url, method, headers, body: body ?? undefined, raw: true, signal, timeout: 25000 }); }
     finally { this.inflight--; }
     if (res.headers['cf-mitigated'] === 'challenge') this.challenged = new URL(url).host;
+    if (mangaDex) checkMangaDexResponse(res);
     if (req.bytes) return { status: res.status, headers: res.headers, body: bufferOf(res.bytes) };
     const { decodeBytes, declaredCharset } = await import('../../lib/charset.js');
     return { status: res.status, headers: res.headers, body: decodeBytes(res.bytes, [charsetOf(res.headers['content-type']), declaredCharset(res.bytes)]) };

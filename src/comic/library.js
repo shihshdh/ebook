@@ -1,6 +1,6 @@
 // 看漫画：在启用的漫画源里搜、打开详情和章节、取图，记阅读进度。源怎么装、沙箱怎么开见 sources.js。
 //
-//   搜：启用的源一起搜（同时 4 个），谁先回来先显示；单个源 20 秒没回算超时。不同源的结果不合并（书名写法各不相同），按源分组
+//   搜：各源独立返回。手动重试只读选中的失败源，并给慢连接更长的时间。
 //   取图：正文图（同时 4 张）和封面（同时 8 张，见 getCoverBlob）各排各的队；封面 Blob 留在有上限的内存缓存，组件各自拥有显示地址，
 //        正文页由阅读器自己管（翻走的章节整章放掉）
 //   进度：当前账户 kv 的 comic:progress（一条记录存全部，最多 200 本，最近看的在前）——「最近在看」和「继续看」都用它
@@ -10,7 +10,7 @@ import { listComicSources, withSource } from './sources.js';
 import { fetchImage, fetchImageDirect } from './images.js';
 import { checkUrl } from './policy.js';
 import { measureSource, sourcePriority } from './source-metrics.js';
-import { requestBudget, retryEarly, loadChapterImages } from './request-budget.js';
+import { requestBudget, retryEarly, loadChapterImages, KomiicHandshakeError } from './request-budget.js';
 import { coverLoader } from './cover-loader.js';
 import { firstPageCache } from './first-page-cache.js';
 import { loadCover, saveCover, removeCover, loadDetails, saveDetails } from './cover-cache.js';
@@ -44,8 +44,10 @@ const pageSlot = limiter(mobileUI ? 3 : 4);
 
 // ---------- 搜 ----------
 /** 首次只搜一页。用户明确要更多时，按源续接页码或令牌，不重搜已结束的源。 */
-export async function searchComics(keyword, { signal, onResult, cursors, timeout = 12000, concurrency = mobileUI ? 6 : 8 } = {}) {
-  const queue = (await listComicSources()).filter(e => e.enabled && (!cursors || cursors.get(e.id)?.keyword === keyword))
+export async function searchComics(keyword, { signal, onResult, cursors, sourceIds,
+  timeout = sourceIds ? 22000 : 12000, concurrency = sourceIds ? 3 : mobileUI ? 6 : 8 } = {}) {
+  const queue = (await listComicSources()).filter(e => e.enabled && (!sourceIds || sourceIds.has(e.id))
+    && (!cursors || cursors.get(e.id)?.keyword === keyword))
     .sort((a, b) => sourcePriority(a) - sourcePriority(b));
   await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
     for (let e; !signal?.aborted && (e = queue.shift());) {
@@ -57,7 +59,8 @@ export async function searchComics(keyword, { signal, onResult, cursors, timeout
           bounded.throwIfAborted();
           if (box.meta.search === false) throw new Error('这个源不支持搜索');
           const options = box.meta.searchOptions.map(o => o.default);
-          return box.call('search', [keyword, options, page, prev?.next ?? null], { signal: bounded, timeout });
+          const search = () => box.call('search', [keyword, options, page, prev?.next ?? null], { signal: bounded, timeout });
+          return e.key === 'Komiic' ? retryEarly(search, bounded, err => err instanceof KomiicHandshakeError) : search();
         }), { timeout, signal }));
         if (signal?.aborted) return;
         const seen = new Set(prev?.seen);
@@ -133,13 +136,14 @@ export function prefetchComic(book) {
   const c = book?.comics?.find(x => !coversBlocked(x.sourceId)) || book?.comics?.[0];
   return c ? comicDetails(c.sourceId, c.comicId).catch(() => {}) : Promise.resolve();
 }
-/** 提前取一话的图片列表（详情出来后「开始看 / 继续看」那一话），点开阅读器少等一轮 */
+// 详情和跨话预取共享两个压缩图名额。省流量或小内存设备只取起始页。
 const firstPages = firstPageCache();
 const pageKey = (sourceId, comicId, epId, url) => JSON.stringify([sourceId, comicId, epId, url]);
-export function prefetchChapter(sourceId, comicId, epId, page = 0, { spread = false, recent } = {}) {
+export function prefetchChapter(sourceId, comicId, epId, page = 0, { recent } = {}) {
   chapterImages(sourceId, comicId, epId).then(images => {
     const start = Math.min(Math.max(0, page), images.length - 1);
-    for (const url of images.slice(start, start + (spread ? 2 : 1))) {
+    const count = navigator.connection?.saveData || navigator.deviceMemory <= 2 ? 1 : 2;
+    for (const url of images.slice(start, start + count)) {
       if (!url) continue;
       const key = pageKey(sourceId, comicId, epId, url);
       if (recent?.get(key)) continue;
@@ -170,7 +174,7 @@ export const chaptersOf = (d) => (d.single ? [{ id: null, title: '全一卷', gr
 /** 当前阅读窗口共用同一份地址。图床拒绝旧地址时，等用户重试再更新，保留已上屏的页。 */
 export function chapterPageLoader(sourceId, comicId, epId, images, onRefresh, recent) {
   const expired = new Map();
-  return async (i, { signal, front }) => {
+  const load = async (i, { signal, front }) => {
     signal.throwIfAborted();
     if (expired.get(i) === images[i]) {
       let fresh;
@@ -198,14 +202,19 @@ export function chapterPageLoader(sourceId, comicId, epId, images, onRefresh, re
       throw error;
     }
   };
+  if (recent) load.warm = (i, signal) => {
+    if (!expired.has(i) && !document.hidden)
+      return pageURL(sourceId, images[i], { comicId, epId, signal, recent, compressedOnly: true });
+  };
+  return load;
 }
 
 /** 取一张正文图：返回 blob 地址，用完调用方自己 URL.revokeObjectURL */
-export async function pageURL(sourceId, url, { comicId, epId, signal, front, recent } = {}) {
+export async function pageURL(sourceId, url, { comicId, epId, signal, front, recent, compressedOnly = false } = {}) {
   signal?.throwIfAborted();
   const key = pageKey(sourceId, comicId, epId, url);
   const hit = recent?.get(key);
-  if (hit) return URL.createObjectURL(hit);
+  if (hit) return compressedOnly ? undefined : URL.createObjectURL(hit);
   const blob = await requestBudget(async bounded => {
     const cached = firstPages.take(key, bounded);
     if (cached) {
@@ -218,11 +227,11 @@ export async function pageURL(sourceId, url, { comicId, epId, signal, front, rec
   }, { timeout: 18000, signal, message: '漫画图片响应超时，点一下重试或换源' });
   signal?.throwIfAborted();
   recent?.put(key, blob);
-  return URL.createObjectURL(blob);
+  if (!compressedOnly) return URL.createObjectURL(blob);
 }
 
 // 封面好不好取，按源记：有的源图床把我们整个拦掉（包子漫画的 static-tw.baozimh.com 一律 Cloudflare 403，加什么请求头都没用）。
-// 一个源连着被拒 3 张（403 / 404 / 不是图片）、一张没成过，就记成「封面取不到」，本机记 3 天（期间不占排队名额）：
+// 单张 404/410 只算该地址失效。连续 3 张拒绝访问或非图片且从未成功才暂停整个源。
 // 同一部漫画有别的源时封面用别的源的（comicCover）、找名作时它排到后面、探索书墙里它的书往后放（comic/catalog.js）。
 // 记着的源每次打开 App 还会再试一张（probed）：以前一记就是整整 3 天，换了网络、源站好了也不知道，名作封面一直是生成的书衣
 const COVER_BAD = 'comic:cover-bad:v2', BAD_DAYS = 3;
@@ -267,12 +276,15 @@ export function coverHealth(sourceId) {
 }
 /** 「再试试」：不再记成取不到，马上重新取 */
 export function unblockCovers(sourceId) {
+  probed.delete(sourceId);
+  getCoverBlob.retrySource(sourceId);
   const m = badMap();
   if (m[sourceId]) { delete m[sourceId]; saveBad(); }
   const s = coverStats.get(sourceId);
   if (s) s.hard = 0;
   healthChanged();
   window.dispatchEvent(new CustomEvent('librarium:comic-covers', { detail: sourceId }));
+  window.dispatchEvent(new CustomEvent('librarium:retry-covers', { detail: sourceId }));
 }
 /** 封面情况变了就重渲染（插件页的漫画源列表） */
 export function useCoverHealth() {
@@ -317,6 +329,7 @@ function forgetThumb(sourceId, url) {
 // 屏幕外总计最多 3 张。同一图床通常 4 张，额外 2 个位置仅给屏内或当前选中的封面。
 const getCoverBlob = coverLoader({
   load: loadCover, save: saveCover, remove: removeCover, max: 8, perHost: 4, visiblePerHost: 6, low: 3, timeout: 10000, keep: isIOS ? 120 : 240,
+  settle: mobileUI ? 55 : 0,
   fetch: async (sourceId, url, signal) => {
     if (coversBlocked(sourceId)) {
       if (probed.has(sourceId)) throw new Error('这个源的封面取不到');
@@ -346,7 +359,7 @@ const getCoverBlob = coverLoader({
       return blob;
     } catch (error) {
       // Network timeouts are transient, not proof that a whole source is blocked.（排队器只在超时时中止，所以中止了就是超时）
-      noteCover(sourceId, false, { error: signal.aborted ? new Error('超时') : error, hard: !signal.aborted && /HTTP (403|404|410)|不是图片/.test(error.message) });
+      noteCover(sourceId, false, { error: signal.aborted ? new Error('超时') : error, hard: !signal.aborted && /HTTP 403\b|不是图片/.test(error.message) });
       throw error;
     }
   },

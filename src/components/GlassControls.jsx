@@ -26,7 +26,7 @@ const useStatic = () => useSyncExternalStore(subscribe, () =>
 
 // Pixel Reconstruction · GlassSurface。把折射层放在文字后面，保留原生按钮和手势。
 // 只给数量固定的导航、搜索框和分类入口做贴图，滚动长列表不用逐项生成贴图。
-export function Refraction({ resizing = false }) {
+export function Refraction({ resizing = false, dock = false }) {
   const element = useRef(null);
   const id = 'lens-' + useId().replace(/[^a-zA-Z0-9]/g, '');
   const disabled = useStatic();
@@ -54,7 +54,7 @@ export function Refraction({ resizing = false }) {
     return () => { observer.disconnect(); clearTimeout(timer); };
   }, [disabled, resizing]);
   if (disabled) return null;
-  const filter = map && `url(#${id}) blur(2.5px) saturate(1.75) brightness(1.04)`;
+  const filter = map && `url(#${id}) blur(${dock ? 14 : 2.5}px) saturate(1.75) brightness(1.04)`;
   return <span ref={element} className="surface-glass" aria-hidden="true" data-glass-skip=""
     style={filter ? { WebkitBackdropFilter: filter, backdropFilter: filter } : undefined}>
     {map && <svg width="0" height="0" focusable="false">

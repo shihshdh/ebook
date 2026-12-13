@@ -145,6 +145,8 @@ function start(root, fallback) {
       job.trim = y-start;
       if (scratch.width !== w) scratch.width = w;
       if (scratch.height !== height) scratch.height = height;
+      // A transparent pixel must replace the previous band's opaque pixel.
+      ctx.globalCompositeOperation = 'copy';
       ctx.drawImage(img,0,start,w,height,0,0,w,height);
       const pixels = ctx.getImageData(0,0,w,height).data;
       worker.postMessage({pixels,width:w,height,scale},[pixels.buffer]);

@@ -26,6 +26,61 @@ function comicLibrary() {
 export function prioritizeVisibleCovers() {
   if (waiting.length) drain();
   comicAPI?.prioritizeComicCovers();
+  for (const check of missingCovers) check();
+}
+
+// Only failed cards listen for recovery. A mounted wall can contain hundreds
+// of covers already loaded or far outside the current viewport.
+const missingCovers = new Set();
+function wakeCovers(event) {
+  for (const check of missingCovers) check(event);
+}
+function retryMissing(book, near, attempt, retry, error) {
+  const failedAt = Date.now();
+  const early = !attempt && error?.retryAfterMs && navigator.onLine !== false ? error.retryAfterMs : 0;
+  let visible = false, timer;
+  const cleanup = () => {
+    clearTimeout(timer);
+    missingCovers.delete(check);
+    if (!missingCovers.size) {
+      window.removeEventListener('online', wakeCovers);
+      window.removeEventListener('librarium:retry-covers', wakeCovers);
+      document.removeEventListener('visibilitychange', wakeCovers);
+    }
+  };
+  const onScreen = () => {
+    const level = near?.() ?? 2;
+    return !document.hidden && (level === true || level >= 2);
+  };
+  const run = () => {
+    if (!onScreen()) { visible = false; return; }
+    cleanup();
+    retry();
+  };
+  function check(event) {
+    const manual = event?.type === 'librarium:retry-covers';
+    if (manual && event.detail !== book.comic?.sourceId &&
+        !book.comics?.some(c => c.sourceId === event.detail)) return;
+    const wasVisible = visible;
+    visible = onScreen();
+    if (!visible) { clearTimeout(timer); return; }
+    if (manual) return run();
+    if (wasVisible && event?.type !== 'online') return;
+    clearTimeout(timer);
+    // A real return to the viewport or a network change earns one more
+    // attempt even after automatic retries run out. Respect the URL cooldown.
+    const delay = Math.max(0, (early || 3100) - (Date.now() - failedAt));
+    timer = setTimeout(run, delay);
+  }
+  missingCovers.add(check);
+  if (missingCovers.size === 1) {
+    window.addEventListener('online', wakeCovers);
+    window.addEventListener('librarium:retry-covers', wakeCovers);
+    document.addEventListener('visibilitychange', wakeCovers);
+  }
+  visible = onScreen();
+  if (visible && attempt < 5) timer = setTimeout(run, early || 3500 * (attempt + 1));
+  return cleanup;
 }
 
 // ---------- Bangumi ----------
@@ -242,7 +297,7 @@ export function useCover(book, visible = true, near, scale = 0, coverOrder) {
         setFound('');
       }
       const sources = book.comics?.filter(c => c.cover);
-      let invalidate;
+      let invalidate, stopRetry;
       if (sources?.length || book.comic) comicLibrary()
         .then(m => m.comicCover(book, { near, wanted: () => alive, order: coverOrder,
           onSelected: discard => { invalidate = discard; } }))
@@ -251,11 +306,10 @@ export function useCover(book, visible = true, near, scale = 0, coverOrder) {
           if (!alive) { URL.revokeObjectURL(u); return; }
           heldComic.current = { url: u, sources, invalidate };
           setFound(u);
-        }, () => {
-          // 超时多半是一时的（手机网络、源站慢）：隔得越来越久再试，最多 5 次。以前 3 次就一直停在生成的书衣上
-          if (alive && attempt < 5) retry = setTimeout(() => setAttempt(a => a + 1), 3500 * (attempt + 1));
+        }, error => {
+          if (alive) stopRetry = retryMissing(book, near, attempt, () => setAttempt(a => a + 1), error);
         });
-      return () => { alive = false; clearTimeout(retry); };
+      return () => { alive = false; stopRetry?.(); };
     }
     const later = () => { if (attempt < 3) retry = setTimeout(() => { if (alive) setAttempt(a => a + 1); }, 6000); };
     // 查 Bangumi 用书目里的书名和别名（书架条目的书名带「· 上卷」，搜不准）

@@ -111,7 +111,7 @@
   --display: -apple-system, 'PingFang SC', system-ui, sans-serif;
   --rounded: ui-rounded, -apple-system, 'PingFang SC', sans-serif; /* SF Pro Rounded：大数字 */
   --gutter: 16px;
-  --tab-h: 60px;
+  --tab-h: 62px;
   --dock-b: max(calc(var(--safe-b) - 12px), 10px);   /* 底栏离屏幕下沿：落在主屏指示条上面一点 */
   --chrome-b: calc(var(--tab-h) + var(--dock-b) + 12px);  /* 底栏占掉的高度：浮层、提示要让出来 */
   --r-card: 22px;
@@ -309,15 +309,6 @@
 [data-theme="dark"] .lg-ca { mix-blend-mode: screen; opacity: .16; }
 [data-theme="dark"] .lg-lens { background: rgba(35, 35, 38, .42); background: color-mix(in srgb, var(--lg-bg) 36%, transparent); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .45), inset 0 2px 3px rgba(255, 255, 255, .3), inset 0 -3px 8px rgba(255, 255, 255, .12), 0 0 0 .5px rgba(0, 0, 0, .5), 0 10px 26px -6px rgba(0, 0, 0, .7); }
 [data-theme="dark"] .lg-lens::after { opacity: .3; }
-/* 搜索：右边单独一颗圆钮（HIG：search tab 放在标签栏尾端） */
-.lg-search {
-  flex: none; width: var(--tab-h); height: var(--tab-h); border-radius: 50%; display: grid; place-items: center; color: var(--label);
-  transition: scale 460ms var(--bounce), color 200ms ease;
-}
-.lg-search.is-on { color: var(--tint); }
-.lg-search.is-on::after { background: linear-gradient(140deg, var(--lg-hi), transparent 22%, transparent 70%, var(--lg-lo) 88%, var(--lg-hi)); }
-.lg-search > svg { position: relative; z-index: 1; }
-.lg-search[data-touch-down] { scale: 1.12; transition-duration: 160ms; }
 
 /* 仅在浮动底栏背后渐隐，状态栏下保留完整的玻璃背景。 */
 .ios-edge-bottom {

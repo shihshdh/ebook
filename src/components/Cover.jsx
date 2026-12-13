@@ -3,7 +3,7 @@ import { forwardRef, memo, useEffect, useRef, useState } from 'react';
 import { useCover, prioritizeVisibleCovers } from '../lib/covers.js';
 import { jacketPalette } from '../lib/jacket-art.js';
 import { jacketScale } from '../lib/jacket.js';
-import { isIOS } from '../lib/native.js';
+import { isIOS, mobileUI } from '../lib/native.js';
 
 // 生成封面还没画好、真封面也没到时：图片给一张透明小图（不显示替代文字、不触发出错），底下垫这本书书衣的底色渐变
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
@@ -29,7 +29,9 @@ const screenIO = typeof IntersectionObserver === 'undefined' ? null : new Inters
     if (w) w.onscreen = e.isIntersecting && e.intersectionRatio >= .25;
   }
   prioritizeVisibleCovers();
-}, { threshold: .25 });
+// The row behind the floating mobile dock is still near enough to prefetch,
+// but must not compete with the six covers that can actually be tapped.
+}, { threshold: .25, rootMargin: mobileUI ? '0px 0px -74px' : '0px' });
 const nearIO = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((entries) => {
   for (const e of entries) { const w = watch.get(e.target); if (w) w.near = e.isIntersecting; }
   prioritizeVisibleCovers();
@@ -67,7 +69,7 @@ const Cover = memo(forwardRef(function Cover({ book, className = '', alt, eager 
     const w = watched.current;
     if (w.priority === 'high') return 3;
     if (w.priority === 'low') return 0;
-    return comic && w.onscreen ? 2 : Number(w.near);
+    return comic && (!screenIO || w.onscreen) ? 2 : Number(w.near);
   };
   const { url, real, onError } = useCover(book, visible, near, scale, coverOrder);
   const j = !real && book ? jacketPalette(book) : null;

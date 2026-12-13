@@ -2,6 +2,27 @@ import {test} from 'node:test';import assert from 'node:assert/strict';import {r
 const file=readFileSync(new URL('../src/comic/library.js',import.meta.url),'utf8');const code=file.slice(file.indexOf('export async function searchComics'),file.indexOf('// ---------- 详情')).replace('export async function','async function')+';searchComics';
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 
+test('retry keeps successful and disabled sources idle and limits concurrent slow connections', async () => {
+  const calls = [], received = [];
+  const sources = ['ok','a','b','c','d','disabled'].map(id => ({ id, key:id, enabled:id !== 'disabled' }));
+  let peak = 0, pending = 0;
+  const search = vm.runInNewContext(code, {
+    listComicSources: async () => sources, mobileUI: true, sourcePriority: () => 0,
+    measureSource: (_, job) => job(), requestBudget, localizeComics: async c => c,
+    withSource: async (id, fn) => fn({ meta: { searchOptions: [] }, call: async (_, args, {timeout}) => {
+      calls.push([id,args[2],timeout]);
+      peak = Math.max(peak, ++pending);
+      await pause(5);
+      pending--;
+      return { comics: [{ id }] };
+    } }),
+  });
+  await search('漫画', {sourceIds:new Set(['a','b','c','d','disabled','removed']),onResult:r=>received.push(r)});
+  assert.equal(peak, 3);
+  assert.deepEqual(calls, ['a','b','c','d'].map(id => [id,1,22000]));
+  assert.equal(received.filter(r => !r.error).length, 4);
+});
+
 test('manual continuation only queries enabled sources with a later page or a new token', async () => {
   const calls = [];
   const sources = ['pages', 'token', 'single', 'repeat', 'disabled'].map(id => ({ id, name: id, key: id, enabled: true }));

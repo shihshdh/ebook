@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
-import { requestBudget } from '../src/comic/request-budget.js';
+import { requestBudget, transientComicError } from '../src/comic/request-budget.js';
 import { measureSource, sourcePriority } from '../src/comic/source-metrics.js';
 import { comicBook } from '../src/comic/book.js';
 import bundle from '../src/comic/default-sources.js';
@@ -32,13 +32,13 @@ async function setup({ cached, count = 2, call, famous = [], hits = {}, age = 0,
     localStorage: { getItem: () => null, setItem: () => {} }, window: { addEventListener: () => {} },
   });
   const stub = {
-    './request-budget.js': { requestBudget }, './source-metrics.js': { measureSource, sourcePriority },
+    './request-budget.js': { requestBudget, transientComicError }, './source-metrics.js': { measureSource, sourcePriority },
     react: { useSyncExternalStore: () => {}, useEffect: () => {} },
     './sources.js': {
       withSource: async (id, fn) => fn({
         meta: { explore: Array.from({ length: sections }, () => ({ type: 'multiPageComicList' })), search: false, searchOptions: [] },
-        call: async (type, args, { signal }) => {
-          calls.push({ id, type, args, signal });
+        call: async (type, args, { signal, timeout }) => {
+          calls.push({ id, type, args, signal, timeout });
           const data = await call?.({ id, type, args, gate, signal });
           return data || result([comic(id + '-' + args[1])], 3);
         },
@@ -318,7 +318,11 @@ test('a restored list retries only the failed source, and oversized lists never 
   first.flush();
   const second = await setup({ cached: () => first.writes[0] });
   assert.equal(second.entry.failed, 1);
+  assert.deepEqual([...second.entry.failedNames], ['slow']);
+  assert.equal(first.calls[0].timeout, 15000);
   await second.entry.retry();
+  assert.equal(second.calls[0].timeout, 22000);
+  assert.equal(second.entry.failedNames.length, 0);
   assert.deepEqual(second.calls.map(c => c.id), ['slow']);
   assert.equal(second.entry.books.length, 2);
   const large = { count: 1, call: () => result(Array.from({ length: 810 }, (_, i) => comic(String(i)))) };

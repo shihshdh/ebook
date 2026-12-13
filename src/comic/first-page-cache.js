@@ -1,4 +1,4 @@
-// 详情页预取一张，双页跨话最多预取一对。缓存 Blob，交给阅读器创建和释放 URL。
+// 详情页和跨话最多预取一对。缓存 Blob，交给阅读器创建和释放 URL。
 export function firstPageCache({ limit = 2, maxBytes = 4 * 1024 * 1024, ttl = 60000, now = Date.now } = {}) {
   const entries = new Map();
   const prune = () => { for (const [key, entry] of entries) if (now() - entry.at >= ttl) entries.delete(key); };

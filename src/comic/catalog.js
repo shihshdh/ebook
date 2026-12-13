@@ -16,7 +16,7 @@ import { localizeComics, translateOn } from './translate.js';
 import { chaptersOf, comicDetails, coversBlocked } from './library.js';
 import { calm } from '../lib/calm.js';
 import { mobileUI } from '../lib/native.js';
-import { requestBudget } from './request-budget.js';
+import { requestBudget, transientComicError } from './request-budget.js';
 import { measureSource, sourcePriority } from './source-metrics.js';
 import { idbGet, idbSet } from '../lib/idb.js';
 import { normTitle } from '../lib/pool.js';
@@ -45,11 +45,11 @@ const paneWaiters = [];
 export function setComicPaneShown(v) { paneShown = v; if (v) paneWaiters.splice(0).forEach(fn => fn()); }
 const whenShown = () => (paneShown ? Promise.resolve() : new Promise(r => paneWaiters.push(r)));
 // 探索书单、分类：漫画那半看得见、用户的手停下来再开工（lib/calm.js）
-const slot = (scope, job) => pool4(async () => {
+const slot = (scope, job, timeout = TIMEOUT) => pool4(async () => {
   scope.signal.throwIfAborted();
   await whenShown();
   await calm();
-  return requestBudget(job, { timeout: TIMEOUT, signal: scope.signal });
+  return requestBudget(job, { timeout, signal: scope.signal });
 });
 
 /** 各源的列表交错合并：第 1 个源的第 1 本、第 2 个源的第 1 本……同名的合成一条。
@@ -78,9 +78,9 @@ function blend(perSource) {
   return out;
 }
 
-const categoriesOf = ({ categories }, id, signal) => {
+const categoriesOf = ({ categories }, id, signal, timeout) => {
   if (!categories.has(id)) {
-    const p = withSource(id, box => { signal?.throwIfAborted(); return box.call('categories', [], { timeout: TIMEOUT, signal }); });
+    const p = withSource(id, box => { signal?.throwIfAborted(); return box.call('categories', [], { timeout, signal }); });
     const forget = () => { if (categories.get(id) === p) categories.delete(id); };
     categories.set(id, p);
     // 沙箱启动卡住时，外层截止时间到达也要丢掉悬挂的 Promise，才有机会重试。
@@ -94,14 +94,14 @@ const categoriesOf = ({ categories }, id, signal) => {
 //   全部：先翻这个源的第一个探索页，翻完（没东西、到 maxPage、或者是不能翻页的「单页多分区」）换它的下一个探索页
 //   世界：分类名对得上的那个分类，一页页往后翻
 // null 才是翻完。出错交给上层保留原游标，手动重试时接着取这一页。
-async function fromSource(scope, source, key, cur) {
+async function fromSource(scope, source, key, cur, timeout = TIMEOUT) {
   if (key === 'all') {
     return slot(scope, signal => measureSource(source, () => withSource(source.id, async box => {
       signal.throwIfAborted();
       const ex = box.meta.explore;
       let { index = 0, page = 1 } = cur || {};
       while (index < ex.length) {
-        const { parts, maxPage } = await box.call('explore', [index, page], { timeout: TIMEOUT, signal });
+        const { parts, maxPage } = await box.call('explore', [index, page], { timeout, signal });
         const seen = new Set(), comics = parts.flatMap(p => p.comics).filter(c => !seen.has(c.id) && seen.add(c.id));
         const single = ex[index].type === 'singlePageWithMultiPart' || (maxPage && page >= maxPage);
         const nextSection = index + 1 < ex.length ? { index: index + 1, page: 1 } : null;
@@ -109,13 +109,17 @@ async function fromSource(scope, source, key, cur) {
         index++; page = 1;
       }
       return { comics: [], cur: null };
-    })));
+    })), timeout);
   }
   const words = WORLD_WORDS[key];
-  const cat = (await slot(scope, signal => measureSource(source, () => categoriesOf(scope, source.id, signal)))).find(c => words.test(c.label));
+  const cat = (await slot(scope, signal => measureSource(source,
+    () => categoriesOf(scope, source.id, signal, timeout)), timeout)).find(c => words.test(c.label));
   if (!cat) return { comics: [], cur: null };
   const page = cur?.page || 1;
-  const { comics, maxPage } = await slot(scope, signal => measureSource(source, () => withSource(source.id, box => { signal.throwIfAborted(); return box.call('category', [cat.category, cat.param, page], { timeout: TIMEOUT, signal }); })));
+  const { comics, maxPage } = await slot(scope, signal => measureSource(source, () => withSource(source.id, box => {
+    signal.throwIfAborted();
+    return box.call('category', [cat.category, cat.param, page], { timeout, signal });
+  })), timeout);
   return { comics, cur: comics.length && (!maxPage || page < maxPage) ? { page: page + 1 } : null, maxPage };
 }
 
@@ -186,13 +190,17 @@ function findFamous(f, scope) {
         return (await box.call('search', [f.q || f.title, options, 1, null], { timeout: SEARCH_TIMEOUT, signal: bounded })).comics;
       }), { timeout: SEARCH_TIMEOUT + 6000, signal });
     });
-    // 出错多半是限流：歇一下在原位再试一次（重新排队就排到几十部后面去了）
+    // 名作匹配只补发瞬时网络错误。遇到证书、拒绝访问、限流或超时，直接换下一个源。
     // 排到了再看一眼：排队这会儿这个源已经连着出错了，就别再试（不然排在它后面的几十部一个个慢慢失败）
     const search = (source) => sourceSlot(source.id)(async () => {
       signal.throwIfAborted();
       if (shaky.has(source.id)) throw new Error('这个源这次连着出错');
       try { return await once(source); }
-      catch (err) { if (signal.aborted || shaky.has(source.id)) throw err; await pause(3000); return await once(source); }
+      catch (err) {
+        if (signal.aborted || shaky.has(source.id) || !transientComicError(err)) throw err;
+        await pause(3000);
+        return await once(source);
+      }
       finally { if (!signal.aborted) await pause(250); }
     });
     const order = [...sources].sort((a, b) => rank(a, f) - rank(b, f));
@@ -359,7 +367,8 @@ function load(scope, key, previous) {
   const show = (save = true) => {
     if (!active()) return;
     Object.assign(entry, compose(famous, picks, got, tail, carry));
-    entry.failed = got.filter(g => g.failed).length;
+    entry.failedNames = got.filter(g => g.failed).map(g => g.source.name);
+    entry.failed = entry.failedNames.length;
     entry.canLoadMore = got.some(g => !g.failed && g.cur);
     entry.exhausted = entry.done && !entry.canLoadMore && !entry.failed;
     entry.cached = carry.length > 0;
@@ -386,9 +395,9 @@ function load(scope, key, previous) {
   };
 
   // 每个源只在成功后推进自己的游标。失败时保留已展示的书和可重试的页码。
-  const take = async (g, round) => {
+  const take = async (g, round, retry = false) => {
     try {
-      const { comics, cur, nextSection, maxPage } = await fromSource(scope, g.source, key, g.cur);
+      const { comics, cur, nextSection, maxPage } = await fromSource(scope, g.source, key, g.cur, retry ? 22000 : TIMEOUT);
       if (signal.aborted) return;
       const ids = new Set();
       const fresh = comics.filter(c => !g.ids.has(c.id) && !ids.has(c.id) && ids.add(c.id));
@@ -416,7 +425,7 @@ function load(scope, key, previous) {
     emit();
     try {
       await Promise.all(open.map(async g => {
-        await take(g, round);
+        await take(g, round, retry);
         if (signal.aborted) return;
         tail = [...base, ...blend(round)];
         show();

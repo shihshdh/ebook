@@ -214,7 +214,7 @@ export default function NavBar({ hidden }) {
       </header>
 
       {mobileUI ? (
-        // 手机：液态玻璃标签栏，搜索按 HIG 单独放在右边的圆钮里
+        // 手机：搜索排在玻璃标签栏末尾，订阅随已导入的源显示。
         <GlassTabBar tabs={tabs.filter(t => t.to !== '/search')} searchTab={tabs.find(t => t.to === '/search')} hidden={hidden} />
       ) : (
         <nav className={`tabbar glass ${hidden ? 'is-hidden' : ''}`} ref={botTrack} aria-label="主导航">

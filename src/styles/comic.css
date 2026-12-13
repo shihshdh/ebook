@@ -41,6 +41,8 @@
 .cx-count { justify-content: space-between; min-height: 26px; }
 .cx-retry { min-height: 32px; padding: 0 6px; }
 .cx-retry:disabled { cursor: wait; color: var(--muted-ink); }
+.cx-failed { font-size: .875rem; overflow-wrap: anywhere; }
+.cx-failed summary { cursor: pointer; min-height: 44px; line-height: 44px; }
 .cx-more { justify-content: center; min-height: 44px; margin-top: 16px; font-size: 13px; }
 @media (hover: hover) {
   .cx-sources:hover, .cx-retry:enabled:hover { background: var(--soft-2); }

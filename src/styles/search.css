@@ -62,15 +62,19 @@
 }
 .search-box .search-drop {
   position: absolute; top: 0; right: 0; width: var(--field); height: var(--field);
-  translate: var(--glass-drop-x, 0px) 0; scale: var(--glass-drop-size, 1);
   color: var(--accent);
+}
+/* 液滴分合只移动图标与折射层。清空后立即点选时，按钮仍有完整的触摸区域。 */
+.search-box .search-drop > :is(svg, .surface-glass) {
+  pointer-events: none;
+  translate: var(--glass-drop-x, 0px) 0; scale: var(--glass-drop-size, 1);
 }
 .search-drop:not(:last-child) { right: calc(var(--field) + var(--gap)); }
 .search-drop[aria-hidden="true"] { pointer-events: none; }
 .search-box:not([data-glass-ready]) .search-drop[aria-hidden="true"] { visibility: hidden; }
 .search-box[data-glass-ready] .search-drop > svg {
   --out: clamp(0, (var(--glass-drop-out, 0) - .66) / .33, 1);
-  opacity: var(--out); scale: calc(.4 + .6 * var(--out)); filter: blur(calc((1 - var(--out)) * 6px));
+  opacity: var(--out); scale: calc(var(--glass-drop-size, 1) * (.4 + .6 * var(--out))); filter: blur(calc((1 - var(--out)) * 6px));
 }
 .search-box .search-scope {
   display: flex; width: auto; gap: 3px; font-size: .9375rem; font-weight: 550; border-radius: 20px;
@@ -283,6 +287,7 @@
 .search-segments[data-glass-moving] [data-glass-highlight] { opacity: 0; }
 .search-page .remote-errors { color: var(--muted-ink); margin: 0 0 8px; overflow-wrap: anywhere; }
 .search-page .remote-errors summary { min-height: 44px; line-height: 2.75rem; }
+.search-page .remote-errors .btn { min-height: 44px; }
 .search-page .search-result-tools .btn { min-height: 44px; }
 .search-page .results-count { font-size: .8125rem; }
 .search-page .remote-errors ul { max-height: 12rem; overflow: auto; }
