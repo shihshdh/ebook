@@ -1,17 +1,17 @@
 {
-  "version": "0.4.8",
-  "notes": "漫画优先显示眼前的封面，返回搜索和探索时保留列表及滚动位置。需要新内容时可直接刷新。",
+  "version": "0.4.9",
+  "notes": "漫画提前加载接下来的几页，弱网断线后优先补齐屏内封面。画质增强改善低清对白和细线，手机底栏滑动更跟手。",
   "windows": {
-    "file": "EBOOK_0.4.8_x64-setup.exe",
-    "sha256": "b4fa917dbaba97b7c23e23c80ffea1ef7d73edf5ff9e3bc72000a22e2f499193"
+    "file": "EBOOK_0.4.9_x64-setup.exe",
+    "sha256": "4baa1ef300063e4793249662ba898e8465ad4caf15c3069db3d517b327bd3f0b"
   },
   "android": {
-    "file": "EBOOK_0.4.8.apk",
-    "sha256": "6c48af1610cb79143808f87171a75955ee4d18613498a48a6ea14b09f1651b11"
+    "file": "EBOOK_0.4.9.apk",
+    "sha256": "da330fd010c0eee342bdd0cc20eb2f96112920c383fefc727d3a13388b62f020"
   },
   "ios": {
-    "file": "EBOOK_0.4.8_ios-unsigned.ipa",
-    "sha256": "5341742f35fbc812ab91a14eac5fed17fd538a354ae2fde22ee22aa306f33dd8",
+    "file": "EBOOK_0.4.9_ios-unsigned.ipa",
+    "sha256": "28b1b92be0ca8c061cf6709a8489c3f7f683ad1fd0dae8eaa70073ea3ffd63ed",
     "unsigned": true
   }
 }
