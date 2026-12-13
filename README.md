@@ -21,9 +21,9 @@
 
 | 平台 | 安装包 |
 | --- | --- |
-| [iPhone](#iphone-安装) · iOS 15+ | [EBOOK_0.4.6_ios-unsigned.ipa](https://github.com/shihshdh/ebook/releases/download/v0.4.6/EBOOK_0.4.6_ios-unsigned.ipa) |
-| 安卓 | [EBOOK_0.4.6.apk](https://github.com/shihshdh/ebook/releases/download/v0.4.6/EBOOK_0.4.6.apk) |
-| Windows 10 / 11 · x64 | [EBOOK_0.4.6_x64-setup.exe](https://github.com/shihshdh/ebook/releases/download/v0.4.6/EBOOK_0.4.6_x64-setup.exe) |
+| [iPhone](#iphone-安装) · iOS 15+ | [EBOOK_0.4.7_ios-unsigned.ipa](https://github.com/shihshdh/ebook/releases/download/v0.4.7/EBOOK_0.4.7_ios-unsigned.ipa) |
+| 安卓 | [EBOOK_0.4.7.apk](https://github.com/shihshdh/ebook/releases/download/v0.4.7/EBOOK_0.4.7.apk) |
+| Windows 10 / 11 · x64 | [EBOOK_0.4.7_x64-setup.exe](https://github.com/shihshdh/ebook/releases/download/v0.4.7/EBOOK_0.4.7_x64-setup.exe) |
 
 iPhone 需要用 SideStore 签名。安卓和 Windows 可以直接安装。升级前建议在「插件 → 账户 → 导出备份」保存书架数据，随后覆盖安装，保留原应用。
 
@@ -41,6 +41,7 @@ iPhone 需要用 SideStore 签名。安卓和 Windows 可以直接安装。升�
 | --- | --- |
 | 上下看条漫 | 打开一话，轻点屏幕中间，在「阅读方式」里选「上下条漫」。 |
 | 左右翻漫画 | 选「左右翻页」，按作品调整阅读方向。宽屏下可选「双页」。 |
+| 放大低清漫画 | 在「阅读方式」里打开「画质增强」。关闭后立即显示原图。 |
 | 调整轻小说排版 | 在「字体」里调整字号和行距，切换左右翻页或上下滚动。 |
 | 夜间阅读 | 在「纸张」里选「夜读」或「纯黑」，也可换回「纸白」或「羊皮」。 |
 
