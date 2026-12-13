@@ -55,3 +55,17 @@ const a = searchSourceKey([source], 'a', true);
 assert.notEqual(a, searchSourceKey([source], 'b', true));
 assert.notEqual(a, searchSourceKey([source], 'a', false));
 console.log('Search cache: TTL, LRU, account, translation, partial/error preservation, incomplete/failed results, cursor, history and source changes passed');
+
+// 换账户时不能让上一位的 URL 在新账户下自动触发搜索。
+const registry = JSON.stringify({ current: 'default', list: [{ id: 'default' }, { id: 'other' }] });
+globalThis.localStorage = { getItem: () => registry, setItem() {} };
+globalThis.window = new EventTarget();
+globalThis.document = { documentElement: { classList: { add() {} } } };
+const { switchAccount } = await import('../src/lib/accounts.js');
+let route = '#/search?q=private';
+const reloaded = new Promise(resolve => {
+  globalThis.history = { replaceState: (_, __, url) => { route = url; } };
+  globalThis.location = { reload: () => resolve(route) };
+});
+switchAccount('other');
+assert.equal(await reloaded, '#/');
