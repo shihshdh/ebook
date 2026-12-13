@@ -244,11 +244,11 @@ function Shell() {
 
   return (
     <>
-      {/* 手机：状态栏、底栏下面的滚动边缘（内容滚过去时渐隐 + 轻模糊，见 mobile.css） */}
-      {mobileUI && !reading && <><div className="ios-edge ios-edge-top" aria-hidden="true" /><div className="ios-edge ios-edge-bottom" aria-hidden="true" /></>}
+      {/* 两端都让背景延伸到状态栏下方，安全区只为内容和控件留位。 */}
+      {mobileUI && !reading && <div className="ios-edge ios-edge-bottom" aria-hidden="true" />}
       {!reading && !splash && <LibraryGlass />}
       <NavBar hidden={reading || splash} />
-      {!reading && <div className="status-veil" aria-hidden="true" />}
+      {!mobileUI && !reading && <div className="status-veil" aria-hidden="true" />}
       <main className="pages">
         {Object.entries(kept).map(([k, loc]) => {
           const active = k === tab;

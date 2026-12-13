@@ -319,18 +319,10 @@
 .lg-search > svg { position: relative; z-index: 1; }
 .lg-search[data-touch-down] { scale: 1.12; transition-duration: 160ms; }
 
-/* 滚动边缘：内容滚到状态栏 / 底栏下面时，渐隐 + 轻模糊，保证上面的东西压得住（HIG：scroll edge effect，soft 风格） */
-.ios-edge {
-  position: fixed; left: 0; right: 0; z-index: 44; pointer-events: none;
-  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
-}
-.ios-edge-top {
-  top: 0; height: calc(var(--safe-t) + 14px);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--sys-bg) 88%, transparent), color-mix(in srgb, var(--sys-bg) 0%, transparent));
-  -webkit-mask-image: linear-gradient(180deg, #000 50%, transparent); mask-image: linear-gradient(180deg, #000 50%, transparent);
-}
+/* 仅在浮动底栏背后渐隐，状态栏下保留完整的玻璃背景。 */
 .ios-edge-bottom {
-  bottom: 0; height: calc(var(--chrome-b) + 18px); -webkit-backdrop-filter: none; backdrop-filter: none;
+  position: fixed; left: 0; right: 0; z-index: 44; pointer-events: none;
+  bottom: 0; height: calc(var(--chrome-b) + 18px);
   background: linear-gradient(0deg, color-mix(in srgb, var(--sys-bg) 72%, transparent), color-mix(in srgb, var(--sys-bg) 0%, transparent));
 }
 html:has(.reader2) .ios-edge, html.sheet-open .ios-edge-bottom { display: none; }
@@ -679,7 +671,7 @@ html.ui-mobile:has(.shelf-managebar) .toasts { bottom: calc(var(--chrome-b) + 70
 .ui-mobile .reader2 .rd-ribbon:not(.on), .ui-mobile .reader2.is-open .rd-ribbon { display: none; }
 .ui-mobile .reader2 .rd-panel.as-pop.panel-search { max-height: calc(var(--visual-height, 100dvh) - var(--safe-t) - 40px); }
 @media (prefers-reduced-motion: reduce) {
-  .ui-mobile :is(.route.is-active, .ws-phone-scene, .sheet, .sheet-scrim, .toast, .reader2 .rd-panel) { animation: none; }
+  .ui-mobile :is(.route.is-active, .ws-phone-scene, .sheet, .sheet-scrim, .toast, .reader2 .rd-panel.as-pop) { animation: none; }
   .ui-mobile :is(.lg-dock, .reader2 .rd-top, .reader2 .rd-bottom) { transition-duration: 1ms; }
 }
 

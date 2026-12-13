@@ -25,6 +25,12 @@ const until = async (fn, ms = 30000) => { const t = Date.now(); while (Date.now(
 const byText = (sel, re) => $$(sel).find(b => re.test(b.textContent || ''));
 // 按坐标点：阅读器按点的位置分左翻 / 右翻 / 中间开菜单，el.click() 的坐标是 0
 const tap = (x, y) => { const el = document.elementFromPoint(x, y); el?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: x, clientY: y, view: window })); return el ? el.tagName + '.' + String(el.className).slice(0, 40) : 'nothing'; };
+// 首屏及滚动时，背景始终从屏幕顶端绘制，系统图标下方不能叠回实色或模糊层。
+const checkFullScreen = () => {
+  const glass = $('.library-glass')?.getBoundingClientRect();
+  if (!glass || Math.abs(glass.top) > 1 || glass.bottom < innerHeight - 1 || $('.status-veil, .ios-edge-top'))
+    throw Error('书库没有覆盖整个视口或顶部仍然有遮罩');
+};
 const page = () => {
   const r = document.documentElement, cs = getComputedStyle(r), bar = $('.lg-tabbar');
   const b = bar?.getBoundingClientRect();
@@ -114,7 +120,15 @@ const readerChrome = async () => step('comic-reader-chrome', `
   return !!await until(() => $('.comic-reader2.is-open .rd-bottom.show .rd-dock'), 3000);`);
 const home = async () => step('home', `location.hash = '#/'; scrollTo(0,0);
   if (!matchMedia('(prefers-color-scheme: ' + document.documentElement.dataset.theme + ')').matches) throw Error('模拟器系统外观未生效');
-  return await until(() => $('.route.is-active .home .hero-cta') && document.documentElement.dataset.theme);`);
+  const label = await until(() => $('.route.is-active .home .feature-label'));
+  checkFullScreen();
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:fixed;visibility:hidden;padding-top:var(--safe-t)';
+  document.body.append(probe);
+  const safe = parseFloat(getComputedStyle(probe).paddingTop);
+  probe.remove();
+  if (!label || label.getBoundingClientRect().top < safe) throw Error('推荐文字进入了状态栏');
+  return document.documentElement.dataset.theme;`);
 const shelf = async () => step('shelf', `location.hash = '#/shelf';
   return await until(() => byText('.route.is-active .shelf-item .shelf-ext', /^漫画$/) && '漫画');`);
 const plugins = async () => step('plugins', `location.hash = '#/plugins';
@@ -146,7 +160,7 @@ if (appearance === 'dark') {
   await plugins();
 } else {
   await home();
-  await step('home-scrolled', `scrollTo(0, 900); await sleep(600); return scrollY;`);
+  await step('home-scrolled', `scrollTo(0, 900); await sleep(600); checkFullScreen(); return scrollY;`);
   await step('explore-novel', `scrollTo(0, 0); location.hash = '#/explore'; await until(() => $('.route.is-active .explore-kind'));
     byText('.route.is-active .explore-kind .chip', /^轻小说$/)?.click(); return await until(() => $$('.route.is-active .mw-tile').length, 30000) && $$('.route.is-active .mw-tile').length;`, { settle: 2500 });
   await step('explore-comic-top', `byText('.route.is-active .explore-kind .chip', /^漫画$/)?.click(); scrollTo(0, 0);
@@ -177,6 +191,19 @@ if (appearance === 'dark') {
   await step('comic-reader-settings', `$('.rd-panel [aria-label="关闭面板"]').click(); await sleep(350);
     byText('.rd-dock [role=tab]', /^阅读方式$/).click();
     return !!await until(() => byText('.rd-settings [aria-selected=true]', /^左右翻页$/));`);
+  await step('comic-enhance', `const toggle = $('.cr-enhance-toggle');
+    if(toggle?.getAttribute('aria-checked')!=='false') throw Error('画质增强未默认关闭');
+    const image = $('.cr-frame.is-visible img');
+    const original = image.currentSrc;
+    const rect = image.getBoundingClientRect();
+    const magnification = Math.min(rect.width/image.naturalWidth,rect.height/image.naturalHeight)*devicePixelRatio;
+    toggle.click();
+    if(!await until(()=>toggle.getAttribute('aria-checked')==='true',2000)) throw Error('增强开关无响应');
+    const enhanced = !!await until(()=>$('.cr-frame.is-visible .cr-enhanced'),magnification>1.05?14000:500);
+    toggle.click();
+    const restored = !!await until(()=>!$('.cr-enhanced') && toggle.getAttribute('aria-checked')==='false'
+      && image.isConnected && image.complete && image.currentSrc===original,3000);
+    return {magnification, enhanced, restored};`);
   await step('comic-reader-immersive', `byText('.rd-settings button', /^上下条漫$/).click();
     await until(() => $('.comic-reader2.mode-scrolled .cr-scroll img'));
     $('.rd-scrim').click(); await sleep(500); tap(innerWidth / 2, innerHeight / 2); await sleep(400);
@@ -228,6 +255,7 @@ const required = {
   'comic-reader-toc': r => r === true,
   'comic-reader-chrome': r => r === true,
   'comic-reader-settings': r => r === true,
+  'comic-enhance': r => r?.restored && r.magnification>0 && (r.magnification<=1.05 || r.enhanced),
   'comic-reader-immersive': r => r === true,
   'comic-shelf-add': r => r === 'added',
   'search': r => typeof r === 'string' && /漫画 3 部/.test(r),

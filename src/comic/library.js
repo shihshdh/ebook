@@ -136,11 +136,19 @@ export function prefetchComic(book) {
 /** 提前取一话的图片列表（详情出来后「开始看 / 继续看」那一话），点开阅读器少等一轮 */
 const firstPages = firstPageCache();
 const pageKey = (sourceId, comicId, epId, url) => JSON.stringify([sourceId, comicId, epId, url]);
-export function prefetchChapter(sourceId, comicId, epId, page = 0) {
+export function prefetchChapter(sourceId, comicId, epId, page = 0, { spread = false, recent } = {}) {
   chapterImages(sourceId, comicId, epId).then(images => {
-    const url = images[Math.min(Math.max(0, page), images.length - 1)];
-    if (url) firstPages.warm(pageKey(sourceId, comicId, epId, url), () =>
-      pageSlot(() => requestBudget(signal => withSource(sourceId, box => { signal.throwIfAborted(); return fetchImage(box, url, { comicId, epId, signal }); }), { timeout: 8000 })));
+    const start = Math.min(Math.max(0, page), images.length - 1);
+    for (const url of images.slice(start, start + (spread ? 2 : 1))) {
+      if (!url) continue;
+      const key = pageKey(sourceId, comicId, epId, url);
+      if (recent?.get(key)) continue;
+      firstPages.warm(key, () =>
+        pageSlot(() => requestBudget(signal => withSource(sourceId, box => {
+          signal.throwIfAborted();
+          return fetchImage(box, url, { comicId, epId, signal });
+        }), { timeout: 8000 })));
+    }
   }).catch(() => {});
 }
 /** 某一话的图片地址。epId 为 null：整本一卷 */
@@ -160,7 +168,7 @@ export const chaptersOf = (d) => (d.single ? [{ id: null, title: '全一卷', gr
 
 // ---------- 图 ----------
 /** 当前阅读窗口共用同一份地址。图床拒绝旧地址时，等用户重试再更新，保留已上屏的页。 */
-export function chapterPageLoader(sourceId, comicId, epId, images, onRefresh) {
+export function chapterPageLoader(sourceId, comicId, epId, images, onRefresh, recent) {
   const expired = new Map();
   return async (i, { signal, front }) => {
     signal.throwIfAborted();
@@ -179,12 +187,12 @@ export function chapterPageLoader(sourceId, comicId, epId, images, onRefresh) {
       onRefresh?.(changed);
     }
     const url = images[i];
-    try { return await pageURL(sourceId, url, { comicId, epId, signal, front }); }
+    try { return await pageURL(sourceId, url, { comicId, epId, signal, front, recent }); }
     catch (error) {
       if (/图片 HTTP (403|404|410)\b|取到的不是图片/.test(error.message)) {
         signal.throwIfAborted();
         // A slow request may still be returning the old signature after refresh.
-        if (url !== images[i]) return pageURL(sourceId, images[i], { comicId, epId, signal, front });
+        if (url !== images[i]) return pageURL(sourceId, images[i], { comicId, epId, signal, front, recent });
         expired.set(i, url);
       }
       throw error;
@@ -193,9 +201,13 @@ export function chapterPageLoader(sourceId, comicId, epId, images, onRefresh) {
 }
 
 /** 取一张正文图：返回 blob 地址，用完调用方自己 URL.revokeObjectURL */
-export async function pageURL(sourceId, url, { comicId, epId, signal, front } = {}) {
+export async function pageURL(sourceId, url, { comicId, epId, signal, front, recent } = {}) {
+  signal?.throwIfAborted();
+  const key = pageKey(sourceId, comicId, epId, url);
+  const hit = recent?.get(key);
+  if (hit) return URL.createObjectURL(hit);
   const blob = await requestBudget(async bounded => {
-    const cached = firstPages.take(pageKey(sourceId, comicId, epId, url), bounded);
+    const cached = firstPages.take(key, bounded);
     if (cached) {
       try { return await cached; } catch (error) { bounded.throwIfAborted(); }
     }
@@ -205,6 +217,7 @@ export async function pageURL(sourceId, url, { comicId, epId, signal, front } = 
     }), { signal: bounded, front });
   }, { timeout: 18000, signal, message: '漫画图片响应超时，点一下重试或换源' });
   signal?.throwIfAborted();
+  recent?.put(key, blob);
   return URL.createObjectURL(blob);
 }
 

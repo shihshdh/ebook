@@ -33,3 +33,51 @@ test('late success after disposal releases its URL without changing the new chap
 test('chapter handoff transfers URL ownership without revoking the painted image',async()=>{
  const {pool,tasks,disposed}=setup();pool.window(0);await tick();tasks[0].resolve({url:'last-page'});await tick();const page=pool.detach(0);pool.destroy();assert.equal(page.url,'last-page');assert(!disposed.some(p=>p.url==='last-page'));
 });
+
+test('reverse spread loads the visible pair first, even when speculative slots were full',async()=>{
+  const {pool,tasks}=setup({ahead:8});
+  pool.window(0);
+  await tick();
+  pool.window(4,{spread:true,reverse:true});
+  await tick();
+  const live=tasks.filter(t=>!t.signal.aborted);
+  assert.deepEqual(live.map(t=>t.i),[2,4,5]);
+  assert.deepEqual(live.filter(t=>t.front).map(t=>t.i),[4,5]);
+  live.find(t=>!t.front).resolve({url:'old'});
+  await tick();
+  assert.equal(tasks.at(-1).i,3);
+  pool.destroy();
+});
+
+test('last unpaired page never schedules a nonexistent companion',async()=>{
+  const {pool,tasks}=setup({length:5,ahead:8});
+  pool.window(4,{spread:true,reverse:true});
+  await tick();
+  assert.deepEqual(tasks.map(t=>t.i),[4,3,2]);
+  assert.deepEqual(tasks.filter(t=>t.front).map(t=>t.i),[4]);
+  pool.destroy();
+});
+
+test('large strips shrink the chapter window without dropping the near pages',async()=>{
+  const {pool,tasks,snapshots,disposed}=setup({ahead:8,maxAheadPixels:16*1024*1024});
+  pool.window(0);
+  await tick();
+  tasks[1].resolve({url:'near',width:960,height:1200});
+  await tick();
+  assert.equal(tasks[3].i,3);
+  tasks[0].resolve({url:'tall',width:1000,height:12000});
+  await tick();
+  assert(tasks[3].signal.aborted);
+  assert(!tasks[2].signal.aborted);
+  assert.deepEqual(Object.keys(snapshots.at(-1)),['0','1']);
+  assert.deepEqual(disposed,[]);
+  pool.window(10,{pin:[0]});
+  await tick();
+  assert.deepEqual(tasks.slice(-3).map(t=>t.i),[10,11,12]);
+  assert.deepEqual(disposed.map(t=>t.url),['near']);
+  for (const task of tasks.slice(-3)) task.resolve({url:'page'+task.i,width:400,height:500});
+  await tick();
+  assert.deepEqual(tasks.slice(-2).map(t=>t.i),[9,8]);
+  assert(!tasks.some(t=>t.i===13));
+  pool.destroy();
+});
