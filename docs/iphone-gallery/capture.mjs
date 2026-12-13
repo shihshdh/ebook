@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, renameSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 const [device, out] = process.argv.slice(2);
-const sim = (...args) => execFileSync('xcrun', ['simctl', ...args], { timeout: 60000 }).toString().trim();
+const sim = (...args) => execFileSync('xcrun', ['simctl', ...args], { timeout: 125000 }).toString().trim();
 const dir = join(sim('get_app_container', device, 'app.librarium.reader', 'data'), 'Documents', 'tour');
 mkdirSync(dir, { recursive: true });
 mkdirSync(out, { recursive: true });
@@ -28,10 +28,11 @@ async function run(body) {
   renameSync(join(dir, 'next.tmp'), join(dir, 'cmd-' + n + '.js'));
   const file = join(dir, 'res-' + n + '.json'), start = Date.now();
   while (!existsSync(file)) {
-    if (Date.now() - start > 100000) throw Error('bridge timeout ' + n);
+    if (Date.now() - start > 150000) throw Error('bridge timeout ' + n);
     await sleep(300);
   }
   const result = JSON.parse(readFileSync(file));
+  if (typeof result.value === 'string' && /^[0-9, |]+$/.test(result.value)) console.log('Catalog, public, illustrated, text, comic', result.value);
   if (!result.ok) throw Error('Command ' + n + ' failed: ' + String(result.error).split('@')[0].slice(0, 65));
 }
 async function shot(name, code) {
@@ -43,22 +44,30 @@ async function shot(name, code) {
 }
 await run(`
   await wait(()=>!$('.splash') && $('.lg-tabbar'), 'app launch', 60000);
-  // Only the author's live listing is searched. Do not use the general manga or novel catalogs.
-  localStorage.setItem('librarium.plugins', JSON.stringify(['mojimoon','public']));
-  const db = await new Promise((resolve,reject) => {
-    const req = indexedDB.open('librarium',1);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-  const source = ${JSON.stringify({"bookSourceName":"80% Relatable","bookSourceUrl":"https://8pr.itch.io","searchUrl":"https://8pr.itch.io/mrrd","ruleSearch":{"bookList":"@css:html","name":"@css:.upload_name strong[title$=\".epub\"]@text##\\.epub[\\s\\S]*$","bookUrl":"@css:a.action_btn[href$=\"#comments\"]@href","coverUrl":"@css:div.screenshot_list a@href","intro":"@css:meta[name=\"description\"]@content","author":"@css:.game_info_panel_widget a[href=\"https://8pr.itch.io\"]@text"}})};
-  const tx = db.transaction('kv','readwrite'), kv = tx.objectStore('kv');
-  const complete = new Promise((resolve,reject) => { tx.oncomplete=resolve; tx.onabort=()=>reject(tx.error); });
-  kv.put([], 'comic:sources'); kv.put(2, 'comic:defaults');
-  kv.put([{ id:'mrrd', source, enabled:true, addedAt:Date.now() }], 'legado:sources');
-  kv.put(2, 'legado:defaults:1');
-  await complete; db.close();
+`);
+await shot('recommendations', `
+  await wait(()=>$('.route.is-active .stats .stat strong'), 'default catalog', 50000).catch(()=>{});
+  await cover('.pick-cover').catch(()=>{});
+  await sleep(4500);
+  await wait(()=>[...document.querySelectorAll('.route.is-active .pick-behind img')].every(i=>i.naturalWidth>60),'side covers',12000).catch(()=>{});
+  return [...document.querySelectorAll('.route.is-active .stats .stat strong')].map(s=>s.textContent).join(' | ');`);
+await shot('catalog', `
+  location.hash='#/plugins';
+  await wait(()=>$('.route.is-active .plugin-list article .plugin-facts dd'), 'plugin facts');
+  await sleep(2600);`);
+await shot('explore', `
+  location.hash='#/explore?kind=novel';
+  await wait(()=>$('.route.is-active .explore:not([hidden])'), 'novel catalog');
+  await wait(()=>[...document.querySelectorAll('.route.is-active .explore .cover.is-real img')].filter(i=>i.naturalWidth>60).length>=6,'cover images',30000).catch(()=>{});
+  await sleep(3800);`);
+await shot('search', `
+  location.hash='#/search';
+  await wait(()=>$('.route.is-active .search-sources'), 'search sources');
+  await sleep(2200); document.activeElement?.blur(); await sleep(1800);`);
+
+await run(`
   location.hash='#/shelf';
-  setTimeout(()=>location.reload(),1800);`);
+`);
 await sleep(5500);
 // File input, via the same import path as the shelf's document picker. Never write test book data to the app database.
 const data = readFileSync(process.env.GALLERY_EPUB).toString('base64');
@@ -103,14 +112,8 @@ await shot('day', `
 await shot('home', `
   location.hash='#/';
   await wait(()=>$('.route.is-active .hero-title')?.textContent.includes('Mythic'), 'recent book');
-  await cover('.pick-cover'); await sleep(1800);`);
-await shot('search', `
-  location.hash='#/search?q=Mythic-Rarity';
-  await wait(()=>$('.route.is-active .result strong')?.textContent.includes('Mythic'), 'live listing',45000);
-  await cover('.result');
-  document.activeElement?.blur(); await sleep(900);`);
-await shot('detail', `
-  document.activeElement?.blur();
-  $('.route.is-active .result').click();
-  await wait(()=>$('.sheet-title')?.textContent.includes('Mythic'),'sheet');
-  await cover('.sheet-cover-wrap');`);
+  await cover('.pick-cover');
+  await wait(()=>$('.route.is-active .stats .stat strong') && $('.route.is-active .pick-behind img'), 'default catalog', 65000);
+  await sleep(4500);
+  await wait(()=>[...document.querySelectorAll('.route.is-active .pick-behind img')].every(i=>i.naturalWidth>60),'side covers',12000).catch(()=>{});
+  return [...document.querySelectorAll('.route.is-active .stats .stat strong')].map(s=>s.textContent).join(' | ');`);
