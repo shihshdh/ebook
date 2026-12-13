@@ -84,14 +84,22 @@ await shot('reading', `
   const chapter = await wait(()=>[...document.querySelectorAll('.rd-toc li button')].find(b=>b.textContent.includes('Level 1-1')), 'Level 1-1');
   chapter.click(); await sleep(2600);
   await wait(()=>!$('.rd-panel') && $('.rd-content.is-ready iframe'),'chapter open');
-  if ($('.reader2.is-open')) {
-    const frame=$('.rd-content iframe');
-    const d=frame.contentDocument;
-    if(d) d.body.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:innerWidth/2,clientY:innerHeight/2}));
-  }`);
+  if ($('.reader2.is-open')) $('.reader2').dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:innerWidth/2,clientY:innerHeight/2}));
+  await wait(()=>!$('.reader2.is-open'),'hide reader controls');`);
+// Reopen at the saved position via the ordinary shelf, so the chapter return stack is empty.
+await run(`
+  location.hash='#/shelf';
+  await wait(()=>$('.route.is-active .shelf-cover'), 'back to shelf');
+  await sleep(1800);
+  $('.route.is-active .shelf-cover').click();
+  await wait(()=>$('.rd-content.is-ready iframe'), 'resume'); await sleep(3000);`);
 await shot('type', tab('字体'));
 await shot('paper', tab('纸张'));
-await shot('night', `button('.rd-papers button','夜读')?.click(); await sleep(800); $('.rd-scrim')?.click();`);
+await shot('day', `
+  button('.rd-papers button','纸白').click(); await sleep(800); $('.rd-scrim')?.click();
+  await sleep(600);
+  if ($('.reader2.is-open')) $('.reader2').dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:innerWidth/2,clientY:innerHeight/2}));
+  await wait(()=>$('.reader2[data-theme="light"]:not(.is-open)'), 'day mode');`);
 await shot('home', `
   location.hash='#/';
   await wait(()=>$('.route.is-active .hero-title')?.textContent.includes('Mythic'), 'recent book');
@@ -99,8 +107,10 @@ await shot('home', `
 await shot('search', `
   location.hash='#/search?q=Mythic-Rarity';
   await wait(()=>$('.route.is-active .result strong')?.textContent.includes('Mythic'), 'live listing',45000);
-  await cover('.result');`);
+  await cover('.result');
+  document.activeElement?.blur(); await sleep(900);`);
 await shot('detail', `
+  document.activeElement?.blur();
   $('.route.is-active .result').click();
   await wait(()=>$('.sheet-title')?.textContent.includes('Mythic'),'sheet');
   await cover('.sheet-cover-wrap');`);
