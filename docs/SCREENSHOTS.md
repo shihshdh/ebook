@@ -1,43 +1,52 @@
 # EBOOK 界面图集
 
-[项目首页](../README.md) · [iPhone 原图与来源](IPHONE.md) · [下载最新版](https://github.com/shihshdh/ebook/releases/latest)
+[项目首页](../README.md) · [iPhone 原图](IPHONE.md) · [桌面与手机](#桌面与手机) · [轻小说阅读](#轻小说阅读)
 
 ## 选书与续读
 
-从左到右是浅色探索页、《血之辙》的深色续读首页和浅色搜索页。
+[![浅色探索、深色《血之辙》续读首页、浅色搜索](screenshots/mobile.jpg)](IPHONE.md#选书与续读)
 
-[![探索、血之辙与搜索](screenshots/mobile.jpg)](IPHONE.md)
+### iPhone 16 Pro 模拟器截图
+
+点开下方链接，可查看三部手机各自的原始画面。
+
+[左侧 · 探索](screenshots/iphone/explore.png) · [中间 · 血之辙](screenshots/iphone/blood.png) · [右侧 · 搜索](screenshots/iphone/search.png)
 
 ## 桌面与手机
 
-桌面端展示《我想吃掉你的胰脏》。手机端分别展示《血之辙》的续读进度和《三日间的幸福》的推荐页。
+### 深色首页
 
-![桌面与手机深色首页](screenshots/hero-dark.jpg)
+桌面端正在推荐《我想吃掉你的胰脏》。iPhone 首页保留了《血之辙》的阅读进度，点「继续读」就能回到第 19 张。
 
-![桌面与手机浅色首页](screenshots/hero.jpg)
+[![深色桌面首页与 iPhone 续读页](screenshots/hero-dark.jpg)](screenshots/hero-dark.jpg)
+
+### 浅色首页
+
+iPhone 首页展示《三日间的幸福》。点「查看详情」可展开简介、题材和分卷信息。
+
+[![浅色桌面首页与 iPhone 推荐页](screenshots/hero.jpg)](screenshots/hero.jpg)
+
+[手机浅色预览](screenshots/phone-home.jpg) · [手机深色预览](screenshots/phone-home-dark.jpg) · [书籍详情原图](screenshots/iphone/detail.png)
 
 ## 轻小说阅读
 
-从书架打开 *Mythic-Rarity Raid Drops*，查看原版封面，或从首页回到上次读到的位置。
+[![Mythic-Rarity Raid Drops 的续读进度、原版封面和本机书架](screenshots/iphone-shelf.jpg)](IPHONE.md#选书与续读)
 
-![轻小说续读、原版封面与书架](screenshots/iphone-shelf.jpg)
+[![同一章的字体设置、夜读正文与纸张选项](screenshots/iphone-reader.jpg)](IPHONE.md#阅读器)
 
-打开阅读菜单，调整字体、行距、翻页方式和纸张。
+[原版封面](screenshots/iphone/cover.png) · [章节目录](screenshots/iphone/contents.png) · [夜读](screenshots/iphone/reading.png) · [纸白](screenshots/iphone/day.png)
 
-[![字体设置、夜读与纸张选择](screenshots/iphone-reader.jpg)](IPHONE.md#阅读器)
+<details>
+<summary>桌面端其他页面（本地示例）</summary>
 
-## 桌面端的其他页面
+以下截图使用较早的本地书目样本，数量只反映当时的测试数据。
 
-下列桌面端截图沿用本地示例，展示选书、卷册和书架操作。
+[探索](screenshots/explore.jpg) · [搜索](screenshots/search.jpg) · [书籍详情](screenshots/book.jpg) · [书架](screenshots/shelf.jpg)
 
-| 分类筛选 | 书名与作者搜索 |
-| --- | --- |
-| ![按题材、连载状态和插图筛选](screenshots/explore.jpg) | ![搜索页与书库精选](screenshots/search.jpg) |
+</details>
 
-| 书籍详情 | 书架与每周统计 |
-| --- | --- |
-| ![三日间的幸福简介与分卷](screenshots/book.jpg) | ![轻小说书架与续读进度](screenshots/shelf.jpg) |
+## 画面来源
 
----
+本页为 EBOOK 0.4.6 的设备展示图，外框和背景用于排版。手机画面截自 iPhone 16 Pro 模拟器，桌面首页来自 Windows 上运行项目生产构建的 Chromium 浏览器。两端均联网载入书目。
 
-本页用设备外框和背景排版展示 EBOOK 0.4.6。手机画面来自 iPhone 16 Pro 模拟器，桌面首页来自 Windows 上的 Chromium 浏览器，运行项目生产构建并联网载入书目。书封版权归各自权利人。*Mythic-Rarity Raid Drops* © 2025 eskay，封面插画 ChaseFOX，节选按 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) 展示。[查看模拟器原图、工作流与作品来源](IPHONE.md#截图来源)。
+*Mythic-Rarity Raid Drops* © 2025 eskay，封面插画 ChaseFOX，节选按 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) 展示。其他书封版权归各自权利人。[查看原始截图、构建记录和作品来源](IPHONE.md#截图来源)。
