@@ -55,7 +55,7 @@ if(!r) {console.error("No installed simulator matches Xcode SDK " + sdk); proces
 console.error("Using " + r.name); console.log(r.identifier);
 });')"
 # 只在此模拟器 Debug 构建期间交换资源。独立的 covers 诊断继续使用原包。
-if [[ "$ONLY" != covers && "$ONLY" != gallery ]]; then
+if [[ "$ONLY" != covers ]]; then
   node scripts/ios-tour-fixture.mjs "$WORK/offline-public"
   mv "$PUBLIC" "$WORK/original-public"
   mv "$WORK/offline-public" "$PUBLIC"
@@ -65,7 +65,7 @@ xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Debug \
   build > "$WORK/build.log" 2>&1 || { tail -80 "$WORK/build.log"; exit 1; }
 APP="$WORK/DerivedData/Build/Products/Debug-iphonesimulator/App.app"
 restore_public
-if [[ "$ONLY" != covers && "$ONLY" != gallery ]]; then
+if [[ "$ONLY" != covers ]]; then
   grep -q '__readerFixture' "$APP/public/index.html" || { echo '调试包不含离线夹具，禁止启动'; exit 1; }
 fi
 OUT=release/ios-tour
@@ -109,5 +109,4 @@ want 16promax && tour 16promax com.apple.CoreSimulator.SimDeviceType.iPhone-16-P
 want 16pro-dark && tour 16pro-dark com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro dark
 # 漫画封面诊断（.github/workflows/ios-covers.yml）：只在点名时走
 if [[ "$ONLY" == covers ]]; then tour covers com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro light scripts/ios-cover-probe.mjs; fi
-if [[ "$ONLY" == gallery ]]; then tour gallery com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro dark docs/iphone-gallery/capture.mjs; fi
 exit $FAILED

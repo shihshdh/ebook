@@ -1,12 +1,8 @@
 name: iOS comic covers
-# 手动运行时选择 gallery，仅启动 iPhone 图集任务。默认保留漫画封面巡检。
+# 漫画封面诊断：iPhone 16 Pro 模拟器冷启动，翻探索页「漫画」的「全部」和「恋爱」，记每屏封面出齐的时间、没出来的是哪个源哪个图床，
+# 再读插件页每个漫画源的封面统计（scripts/ios-cover-probe.mjs）。手动触发：gh workflow run ios-covers.yml --ref <分支>
 on:
   workflow_dispatch:
-    inputs:
-      gallery:
-        description: "Capture the iPhone documentation gallery"
-        type: boolean
-        default: false
 permissions:
   contents: read
 jobs:
@@ -15,8 +11,6 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -26,20 +20,12 @@ jobs:
       - name: Sync web assets into the iOS project
         run: npm run ios:sync
       - name: Probe comic covers on an iPhone simulator
-        if: ${{ !inputs.gallery }}
         timeout-minutes: 22
         run: bash scripts/tour-ios.sh covers
-      - name: Capture the online reader on an iPhone 16 Pro simulator
-        if: inputs.gallery
-        timeout-minutes: 22
-        run: |
-          export GALLERY_EPUB="$RUNNER_TEMP/official.epub"
-          node docs/iphone-gallery/get-epub.mjs "$GALLERY_EPUB"
-          bash scripts/tour-ios.sh gallery
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ${{ inputs.gallery && 'EBOOK-iPhone-gallery' || 'EBOOK-iOS-covers' }}
-          path: ${{ inputs.gallery && 'release/ios-tour/gallery/*.png' || 'release/ios-tour/' }}
+          name: EBOOK-iOS-covers
+          path: release/ios-tour/
           if-no-files-found: warn
           retention-days: 14
