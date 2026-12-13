@@ -31,7 +31,7 @@ iPhone 需要用 SideStore 签名。安卓和 Windows 可以直接安装。升�
 
 在「探索」按题材选书，或在「搜索」输入书名、作者。搜索会同时查文库和已启用的书源。同名、同作者的作品合并显示，点开封面就能查看简介、分卷和各来源的下载入口。
 
-[![左侧为探索，中间为深色《血之辙》续读首页，右侧为搜索](docs/screenshots/mobile.jpg)](docs/IPHONE.md#选书与续读)
+[![左侧为探索，中间为深色《血之辙》续读首页，右侧为搜索](docs/screenshots/discover-blood-775206dda3.jpg)](docs/IPHONE.md#选书与续读)
 
 [探索](docs/screenshots/iphone/explore.png) · [首页](docs/screenshots/iphone/blood.png) · [搜索](docs/screenshots/iphone/search.png) · [书籍详情](docs/screenshots/iphone/detail.png)
 
@@ -44,7 +44,7 @@ iPhone 需要用 SideStore 签名。安卓和 Windows 可以直接安装。升�
 | 调整轻小说排版 | 在「字体」里调整字号和行距，切换左右翻页或上下滚动。 |
 | 夜间阅读 | 在「纸张」里选「夜读」或「纯黑」，也可换回「纸白」或「羊皮」。 |
 
-[![同一段轻小说原文的字体设置、夜读和纸张选择](docs/screenshots/iphone-reader.jpg)](docs/IPHONE.md#阅读器)
+[![《Mythic-Rarity Raid Drops》的字体设置、原版封面与纸张选择](docs/screenshots/reader-mythic-ecd2461d14.jpg)](docs/IPHONE.md#阅读器)
 
 正文支持书内搜索。桌面端可以选字划线、记笔记，iPhone 分页模式暂不支持长按选字。漫画加入书架后会保存进度和书签，打开在线章节仍需联网。
 
@@ -52,7 +52,7 @@ iPhone 需要用 SideStore 签名。安卓和 Windows 可以直接安装。升�
 
 点「导入本地书」添加 TXT、EPUB 或包含这两种文件的 ZIP。书架会记录上次读到的章节和每周阅读时长。笔记可导出为 Markdown。
 
-[![轻小说首页、原版封面和 iPhone 书架](docs/screenshots/iphone-shelf.jpg)](docs/SCREENSHOTS.md#轻小说阅读)
+[![深色桌面书架、最近在读和 iPhone 章节目录](docs/screenshots/shelf-night-30bb241b6a.jpg)](docs/SCREENSHOTS.md#书架与目录)
 
 **书库和书架的数字为什么不同？** 首页统计可检索的书目，书架只列出已加入或导入的作品。[查看书目和截图来源](docs/IPHONE.md#截图来源)
 
