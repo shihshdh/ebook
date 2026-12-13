@@ -21,9 +21,9 @@
 
 | 平台 | 安装包 |
 | --- | --- |
-| [iPhone](#iphone-安装) · iOS 15+ | [EBOOK_0.4.7_ios-unsigned.ipa](https://github.com/shihshdh/ebook/releases/download/v0.4.7/EBOOK_0.4.7_ios-unsigned.ipa) |
-| 安卓 | [EBOOK_0.4.7.apk](https://github.com/shihshdh/ebook/releases/download/v0.4.7/EBOOK_0.4.7.apk) |
-| Windows 10 / 11 · x64 | [EBOOK_0.4.7_x64-setup.exe](https://github.com/shihshdh/ebook/releases/download/v0.4.7/EBOOK_0.4.7_x64-setup.exe) |
+| [iPhone](#iphone-安装) · iOS 15+ | [EBOOK_0.4.8_ios-unsigned.ipa](https://github.com/shihshdh/ebook/releases/download/v0.4.8/EBOOK_0.4.8_ios-unsigned.ipa) |
+| 安卓 | [EBOOK_0.4.8.apk](https://github.com/shihshdh/ebook/releases/download/v0.4.8/EBOOK_0.4.8.apk) |
+| Windows 10 / 11 · x64 | [EBOOK_0.4.8_x64-setup.exe](https://github.com/shihshdh/ebook/releases/download/v0.4.8/EBOOK_0.4.8_x64-setup.exe) |
 
 iPhone 需要用 SideStore 签名。安卓和 Windows 可以直接安装。升级前建议在「插件 → 账户 → 导出备份」保存书架数据，随后覆盖安装，保留原应用。
 

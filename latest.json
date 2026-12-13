@@ -1,17 +1,17 @@
 {
-  "version": "0.4.7",
-  "notes": "漫画翻页会提前加载后续图片，双页跨话会预读下一对。可在「阅读方式」里开启画质增强。安卓与 iPhone 的背景延伸到屏幕顶部。",
+  "version": "0.4.8",
+  "notes": "漫画优先显示眼前的封面，返回搜索和探索时保留列表及滚动位置。需要新内容时可直接刷新。",
   "windows": {
-    "file": "EBOOK_0.4.7_x64-setup.exe",
-    "sha256": "ff65bd00cdb582de6ef17ad1637c5a8c93c64eef487e2cfe6eb403cefeadb4e0"
+    "file": "EBOOK_0.4.8_x64-setup.exe",
+    "sha256": "b4fa917dbaba97b7c23e23c80ffea1ef7d73edf5ff9e3bc72000a22e2f499193"
   },
   "android": {
-    "file": "EBOOK_0.4.7.apk",
-    "sha256": "2dc7f17e515014811edd729ddd945a170e5985f023b311376ce09368b60de8ac"
+    "file": "EBOOK_0.4.8.apk",
+    "sha256": "6c48af1610cb79143808f87171a75955ee4d18613498a48a6ea14b09f1651b11"
   },
   "ios": {
-    "file": "EBOOK_0.4.7_ios-unsigned.ipa",
-    "sha256": "59a8f0ae7cab8202c5a8bb4585abf92b0a152f337408d91c64b91502de3de617",
+    "file": "EBOOK_0.4.8_ios-unsigned.ipa",
+    "sha256": "5341742f35fbc812ab91a14eac5fed17fd538a354ae2fde22ee22aa306f33dd8",
     "unsigned": true
   }
 }
