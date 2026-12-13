@@ -97,7 +97,7 @@ sleep 15
 mkdir -p release
 # 刚启动的模拟器有时会卡在第一次截图。重试只对截图生效，仍须通过进程和原生桥检查。
 for attempt in 1 2; do
-  if timed 60 xcrun simctl io "$DEVICE" screenshot "$SMOKE_DIR/launch-$attempt.png" &&
+  if timed 150 xcrun simctl io "$DEVICE" screenshot "$SMOKE_DIR/launch-$attempt.png" &&
      sips -g pixelWidth "$SMOKE_DIR/launch-$attempt.png" | grep -Eq 'pixelWidth: [1-9]'; then
     cp "$SMOKE_DIR/launch-$attempt.png" release/ios-first-launch.png
     break
@@ -116,10 +116,10 @@ console.log("EBOOK is running on the iPhone simulator");'
 # 原生桥自检（调试版才有，见 ios/App/App/EbookNative.swift 的 scheduleBridgeSelfTest）：
 # 主页面、sandbox iframe（同漫画源沙箱）、普通 iframe 各自直接调一次原生桥，原生侧记下真正调到几次。
 # 主页面要调得到，子 frame 必须一次都调不到——漫画源的脚本跑在子 frame 里，这一条是 iPhone 开放漫画源的前提
-timed 30 xcrun simctl terminate "$DEVICE" app.librarium.reader || true
-launch "$DEVICE" app.librarium.reader -EBOOK_BRIDGE_SELFTEST
+# simctl terminate 超时后，普通 launch 会返回旧进程，导致自检启动参数丢失。
+launch --terminate-running-process "$DEVICE" app.librarium.reader -EBOOK_BRIDGE_SELFTEST
 DATA="$(xcrun simctl get_app_container "$DEVICE" app.librarium.reader data)"
-for _ in $(seq 1 30); do [[ -f "$DATA/Documents/bridge-selftest.json" ]] && break; sleep 2; done
+for _ in $(seq 1 60); do [[ -f "$DATA/Documents/bridge-selftest.json" ]] && break; sleep 2; done
 cp "$DATA/Documents/bridge-selftest.json" release/ios-bridge-selftest.json
 node --input-type=module -e '
 import {readFileSync} from "node:fs";

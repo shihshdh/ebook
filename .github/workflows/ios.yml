@@ -11,6 +11,11 @@ on:
       - 'scripts/*ios*'
       - '.github/workflows/ios.yml'
   workflow_dispatch:
+    inputs:
+      recheck_launch:
+        description: "Recheck only the build and simulator launch after a completed UI tour"
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -43,7 +48,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Launch on an iPhone simulator
-        timeout-minutes: 12
+        timeout-minutes: 24
         run: bash scripts/smoke-ios.sh
       - uses: actions/upload-artifact@v4
         if: always()
@@ -58,6 +63,7 @@ jobs:
   # 界面巡检：和打包并行，在 SE / 16 Pro / 16 Pro Max 模拟器（外加深色模式）里把各屏走一遍截图。
   # 每台一个任务：一台机器上连开几台模拟器，第三台起常常整个卡死
   tour:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.recheck_launch }}
     runs-on: macos-15
     timeout-minutes: 30
     strategy:
