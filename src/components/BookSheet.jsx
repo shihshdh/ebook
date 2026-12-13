@@ -218,7 +218,7 @@ export default function BookSheet() {
         <div className="sheet-body">
           <header className="sheet-hero">
             <div className="sheet-cover-wrap">
-              <Cover ref={coverRef} book={book} eager className="sheet-cover" />
+              <Cover ref={coverRef} book={book} eager priority={isComic(book) ? "high" : "auto"} className="sheet-cover" />
               <span className="sheet-cover-glow" aria-hidden="true" />
             </div>
             <div className="sheet-head">

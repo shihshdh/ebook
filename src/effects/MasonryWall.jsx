@@ -22,7 +22,7 @@ const BookTile = memo(function BookTile({ book, onOpen, index }) {
   return (
     <figure ref={tile} className="mw-tile" style={{ '--i': index % 12 }} onClick={() => onOpen(book, tile.current)} {...pressBook(book)}
       role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') onOpen(book, tile.current); }} aria-label={book.title}>
-      <Cover book={book} alt="" />
+      <Cover book={book} coverOrder={index} alt="" />
       <canvas ref={canvas} className="mw-glitch" aria-hidden="true" />
       {book.illustrated ? <span className="mw-badge">插图</span> : book.taiban ? <span className="mw-badge is-taiban" title="台版 EPUB，带官方彩插">台版</span> : null}
       <figcaption>

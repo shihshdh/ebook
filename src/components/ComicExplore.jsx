@@ -33,11 +33,11 @@ export default function ComicExplore({ active, onChange, tabs, shown = true }) {
   useEffect(() => () => setComicPaneShown(false), []);
   const enabled = (sources || []).filter(e => e.enabled);
   const on = comicSupported && enabled.length > 0 && seenOnce;
-  const { list, all, collage, top } = useComicCatalog(on ? enabled : [], active || 'all', WORLDS);
+  const { list, all, collage, top } = useComicCatalog(on ? enabled : [], active || 'all', WORLDS, pageActive && shown);
   const recent = useComicProgress();
   // 趁空闲先把光盘上的高分神作、书墙前面十几部的详情取好（存进本机）：点开时章节马上就有，不用等源（拷贝漫画一次 3.9 秒）。
   // 一部一部来，手在动就停（lib/calm.js）；这次运行里取过的不再取
-  const visibleBooks = on && pageActive && shown && list.done ? [...(active ? [] : top), ...list.books.slice(0, 16)] : [];
+  const visibleBooks = on && pageActive && shown && list.done && !list.restored && !list.cached ? [...(active ? [] : top), ...list.books.slice(0, 16)] : [];
   useEffect(() => {
     if (!visibleBooks.length) return;
     let alive = true;
@@ -76,6 +76,9 @@ export default function ComicExplore({ active, onChange, tabs, shown = true }) {
         {on && <div className="filters-count cx-count">
           <span>{world && `${world.tag} · `}已加载 <span className="num">{list.books.length.toLocaleString()}</span> 部
             {!list.done ? ' · 加载中' : list.cached ? ' · 含本地缓存' : list.pending ? ' · 正在匹配推荐' : ''}</span>
+          {list.done && <button className="cx-retry" disabled={list.loadingMore} onClick={list.refresh}>
+            <Icon name="refresh" size={14} />刷新书单
+          </button>}
           {failed && <button className="cx-retry" disabled={list.loadingMore} onClick={list.retry}>
             <Icon name="refresh" size={14} />重试 {list.failed} 个失败的源
           </button>}

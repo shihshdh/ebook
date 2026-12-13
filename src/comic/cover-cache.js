@@ -21,9 +21,27 @@ function makeStore(DB, MAX, SWEEP_EVERY = 40) {
   const tx = (mode, fn) => db().then(d => new Promise((resolve, reject) => {
     const t = d.transaction(STORE, mode), out = fn(t.objectStore(STORE));
     t.oncomplete = () => resolve(out?.result);
-    t.onerror = () => reject(t.error);
+    t.onerror = event => reject(t.error || event.target.error);
     t.onabort = () => reject(t.error);
   }));
+  // 同一轮的查图共用一个只读事务，取完一批再调度，避免先挂载的一列占掉所有下载位。
+  let batch;
+  function read(key) {
+    if (!batch) {
+      const keys = new Set();
+      const result = Promise.resolve().then(async () => {
+        batch = null;
+        const requests = new Map();
+        await tx('readonly', store => {
+          for (const key of keys) requests.set(key, store.get(key));
+        });
+        return requests;
+      });
+      batch = { keys, result };
+    }
+    batch.keys.add(key);
+    return batch.result.then(requests => requests.get(key).result);
+  }
   let writes = 0;
   const sweep = async () => {
     try {
@@ -39,27 +57,48 @@ function makeStore(DB, MAX, SWEEP_EVERY = 40) {
     /** { v, at } 或 null；一天以上没用过的顺手把时间更新（少写几次） */
     async load(key) {
       try {
-        const raw = await tx('readonly', s => s.get(key));
+        const raw = await read(key);
         const e = raw && { ...raw, v: raw.v ?? raw.blob, used: raw.used ?? raw.at };   // 0.4.0 存的封面是 { blob, at }
         if (!e || e.v == null) return null;
         if (Date.now() - e.used > 864e5) tx('readwrite', s => s.put({ v: e.v, at: e.at, used: Date.now() }, key)).catch(() => {});
         return e;
       } catch { return null; }
     },
-    save(key, v) {
+    remove(key) { return tx('readwrite', s => s.delete(key)); },
+    async save(key, v) {
       const now = Date.now();
-      tx('readwrite', s => s.put({ v, at: now, used: now }, key)).then(() => { if (++writes % SWEEP_EVERY === 0) sweep(); }).catch(() => {});
+      await tx('readwrite', s => s.put({ v, at: now, used: now }, key));
+      if (++writes % SWEEP_EVERY === 0) sweep();
     },
   };
 }
 
 // 封面：最多 400 张（一张 20–60KB，十来 MB）；太大的（源给的原图）不存
 const covers = makeStore('librarium-comic-covers', 400);
-export async function loadCover(key) { return (await covers.load(key))?.v || null; }
-export function saveCover(key, blob) { if (blob?.size && blob.size <= 600 * 1024) covers.save(key, blob); }
+// 部分 WebKit 能读写 IndexedDB，却不能存 Blob。仅在这种环境改存原始字节，不转码。
+let bytesOnly = false;
+export const removeCover = key => covers.remove(key);
+export async function loadCover(key) {
+  const value = (await covers.load(key))?.v;
+  if (value?.bytes instanceof ArrayBuffer) return new Blob([value.bytes], { type: value.type });
+  return value instanceof Blob ? value : null;
+}
+export async function saveCover(key, blob) {
+  if (!blob?.size || blob.size > 600 * 1024) return;
+  if (!bytesOnly) {
+    try { await covers.save(key, blob); return; }
+    catch (error) {
+      if (error?.name === 'QuotaExceededError') return;
+    }
+  }
+  try {
+    await covers.save(key, { bytes: await blob.arrayBuffer(), type: blob.type });
+    bytesOnly = true;
+  } catch { /* 存储不可用时仍可用内存缓存 */ }
+}
 
 // 详情：最多 300 部（几百话的一部几十 KB）
 const details = makeStore('librarium-comic-details', 300, 20);
 /** { v: 详情, at: 存的时间 } 或 null */
 export const loadDetails = (key) => details.load(key);
-export const saveDetails = (key, d) => details.save(key, d);
+export const saveDetails = (key, d) => details.save(key, d).catch(() => {});

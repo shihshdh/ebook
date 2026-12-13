@@ -46,12 +46,13 @@ async function setup({ cached, count = 2, call, famous = [], hits = {}, age = 0,
     },
     './book.js': { comicBook }, './famous.js': { FAMOUS: [], TOP_RATED: famous },
     './famous-seed.js': { default: { at: Date.now() - age, hits } },
-    './translate.js': { localizeComics: async x => x },
+    '../lib/accounts.js': { acctKey: k => k },
+    './translate.js': { localizeComics: async x => x, translateOn: () => true },
     './library.js': { chaptersOf: () => [], comicDetails: async () => ({}), coversBlocked: () => false },
     '../lib/calm.js': { calm: async () => {} }, '../lib/native.js': { mobileUI: true },
     '../lib/pool.js': { normTitle: s => s.trim().toLowerCase() },
     '../lib/idb.js': {
-      idbGet: async () => cached ? { at: Date.now(), signature: 'fast:1:1|slow:1:1', books: [comic('cached')] } : null,
+      idbGet: async (_, key) => typeof cached === 'function' ? cached(key) : cached ? { at: Date.now(), signature: 'fast:1:1|slow:1:1', books: [comic('cached')] } : null,
       idbSet: async (store, key, value) => writes.push({ store, key, ...value }),
     },
   };
@@ -246,4 +247,104 @@ test('a failed category lookup can be retried; absent categories count as empty,
   assert.equal(list.books[0].title, 'fantasy');
   assert.equal(list.failed, 0);
   assert.equal(list.exhausted, true);
+});
+
+test('cold restore reuses complete lists, recommendation order and cursors without a network request', async () => {
+  const title = '推荐';
+  const options = { famous: [{ title, world: 'fantasy' }], hits: { [title]: { sig: '4||', ...seeded('fast', title) } } };
+  const first = await setup(options);
+  await first.entry.more();
+  first.flush();
+  const snapshot = first.writes.at(-1);
+  const second = await setup({ ...options, enabled: [...first.sources].reverse(), cached: () => snapshot });
+  assert(second.entry.done && second.entry.canLoadMore);
+  assert.equal(second.entry.recommended.get(title), second.entry.books[0]);
+  assert.deepEqual(Array.from(second.entry.books, b => b.id), Array.from(first.entry.books, b => b.id));
+  assert.equal(second.api.getComicList(first.sources, 'all'), second.entry);
+  assert.equal(second.calls.length, 0);
+  second.flush();
+  assert.equal(second.writes.length, 0);
+  await second.entry.more();
+  assert.deepEqual(second.calls.map(c => c.args[1]), [3, 3]);
+  assert(second.entry.exhausted);
+  second.flush();
+  assert.equal(second.writes.at(-1).at, snapshot.at);
+});
+
+test('world and all keep separate snapshots, explicit refresh only replaces the selected list', async () => {
+  const call = ({ id, type, args }) => {
+    if (type === 'categories') return [{ label: '奇幻', category: 'fantasy' }];
+    if (type === 'category') return { comics: [comic(id + '-fantasy-' + args[2])], maxPage: 2 };
+  };
+  const first = await setup({ call });
+  first.api.getComicList(first.sources, 'fantasy');
+  await tick(); first.flush();
+  const second = await setup({ call, cached: key => first.writes.find(w => w.key === key) });
+  const world = second.api.getComicList(second.sources, 'fantasy');
+  await tick();
+  assert(world.books.every(b => b.title.includes('fantasy')));
+  assert.equal(second.calls.length, 0);
+  await world.more();
+  assert.deepEqual(second.calls.filter(c => c.type === 'category').map(c => c.args[2]), [2, 2]);
+  world.refresh();
+  world.refresh();
+  const replacement = second.api.getComicList(second.sources, 'fantasy');
+  assert.equal(replacement.books.length, 4);
+  await tick();
+  assert.equal(replacement.books.length, 2);
+  assert.equal(second.api.getComicList(second.sources, 'all'), second.entry);
+  assert.deepEqual(second.calls.filter(c => c.type === 'category').map(c => c.args[2]), [2, 2, 1, 1]);
+});
+
+test('stale disk entries stay visible while refreshing; changes to sources or translation invalidate them', async () => {
+  const first = await setup();
+  first.flush();
+  const saved = first.writes.at(-1);
+  const delayed = cached => setup({ cached: () => cached, call: ({ gate }) => gate });
+  for (const [patch, visible] of [
+    [{ at: Date.now() - 16 * 60000 }, true], [{ at: Date.now() - 864e5 }, false],
+    [{ signature: 'changed' }, false], [{ translated: false }, false],
+  ]) {
+    const next = await delayed({ ...saved, ...patch });
+    assert.equal(next.calls.length, 2);
+    assert.equal(next.entry.books.length, visible ? 2 : 0);
+    next.release(); await tick();
+    assert.equal(next.entry.done, true);
+  }
+});
+
+test('a restored list retries only the failed source, and oversized lists never skip omitted books', async () => {
+  const first = await setup({ call: ({ id }) => { if (id === 'slow') throw Error('offline'); } });
+  first.flush();
+  const second = await setup({ cached: () => first.writes[0] });
+  assert.equal(second.entry.failed, 1);
+  await second.entry.retry();
+  assert.deepEqual(second.calls.map(c => c.id), ['slow']);
+  assert.equal(second.entry.books.length, 2);
+  const large = { count: 1, call: () => result(Array.from({ length: 810 }, (_, i) => comic(String(i)))) };
+  const full = await setup(large);
+  full.flush();
+  const resumed = await setup({ ...large, cached: () => full.writes[0] });
+  assert.equal(resumed.entry.books.length, 800);
+  assert(resumed.entry.paused && resumed.entry.canLoadMore);
+  assert.equal(resumed.calls.length, 0);
+  await resumed.entry.more();
+  assert.equal(resumed.entry.books.length, 810);
+  assert.equal(resumed.entry.exhausted, true);
+});
+
+test('returning to an expired first page refreshes once, without collapsing a paged wall', async () => {
+  const { api, sources, entry, calls } = await setup();
+  entry.fetchedAt -= 16 * 60000;
+  const next = api.getComicList(sources, 'all');
+  assert.notEqual(entry, next);
+  assert.equal(next.books.length, 2);
+  assert.equal(api.getComicList(sources, 'all'), next);
+  await tick();
+  assert.equal(calls.length, 4);
+  await next.more();
+  next.fetchedAt -= 16 * 60000;
+  assert.equal(api.getComicList(sources, 'all'), next);
+  assert.equal(next.books.length, 4);
+  assert.equal(calls.length, 6);
 });

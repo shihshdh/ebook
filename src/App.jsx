@@ -213,15 +213,24 @@ function Shell() {
     return () => { window.removeEventListener('librarium:account-imported', on); window.removeEventListener('librarium:import-error', failed); };
   }, [toast]);
   // 切页：记下离开那一页滚到哪了；回到去过的页面接着原来的位置，同一页里换地址（换个世界、换个订阅源）回顶部。阅读器自己管滚动
+  // 切走长列表时，短页面挂上会先把 scrollY 压到接近 0。在原页面滚动时记位置，避免读到压缩后的值。
+  useLayoutEffect(() => {
+    const remember = () => {
+      const key = shown.current;
+      if (key) scrolls.current[key] = window.scrollY;
+    };
+    window.addEventListener('scroll', remember, { passive: true });
+    return () => window.removeEventListener('scroll', remember);
+  }, []);
   const lastPath = useRef(pathname);
   useLayoutEffect(() => {
     const prev = shown.current, prevPath = lastPath.current;
     lastPath.current = pathname;
-    if (reading) { if (prev) scrolls.current[prev] = window.scrollY; shown.current = null; return; }
-    if (prev && prev !== tab) scrolls.current[prev] = window.scrollY;
+    if (reading) { shown.current = null; return; }
     shown.current = tab;
     setKept(k => (k[tab] === location ? k : { ...k, [tab]: location }));
-    window.scrollTo(0, prev === tab && prevPath !== pathname ? 0 : scrolls.current[tab] || 0);
+    if (prev === tab && prevPath !== pathname) scrolls.current[tab] = 0;
+    if (prev !== tab || prevPath !== pathname) window.scrollTo(0, scrolls.current[tab] || 0);
   }, [pathname, location.search]);
   // 去过哪几页：还没去过的后台页（空闲预渲染挂上的）挂 data-unseen，里面的动画停在开头，第一次点进去才播（见 app.css）
   const seen = useRef(new Set());

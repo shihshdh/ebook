@@ -100,7 +100,7 @@ export async function deleteAccount(id) {
   const reg = read();
   reg.list = reg.list.filter(a => a.id !== id);
   write(reg);
-  for (const k of ACCOUNT_KEYS) { try { localStorage.removeItem(acctKey(k, id)); } catch {} }
+  for (const k of [...ACCOUNT_KEYS, 'comic:famous', 'librarium.explore.kind']) { try { localStorage.removeItem(acctKey(k, id)); } catch {} }
   await new Promise(resolve => {
     const req = indexedDB.deleteDatabase(acctDB(id));
     req.onsuccess = req.onerror = req.onblocked = () => resolve();
@@ -115,7 +115,11 @@ export function switchAccount(id, { unlocked = false } = {}) {
   write(reg);
   if (unlocked) markUnlocked(id);
   document.documentElement.classList.add('account-switching');
-  setTimeout(() => location.reload(), 260);
+  setTimeout(() => {
+    // 到重载前才清掉路由，防止旧页面的搜索防抖把关键词重新写回新账户的地址。
+    if (id !== currentId) history.replaceState(null, '', '#/');
+    location.reload();
+  }, 260);
 }
 
 // ---------- PIN ----------

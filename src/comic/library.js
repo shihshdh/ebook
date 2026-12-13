@@ -11,9 +11,9 @@ import { fetchImage, fetchImageDirect } from './images.js';
 import { checkUrl } from './policy.js';
 import { measureSource, sourcePriority } from './source-metrics.js';
 import { requestBudget, retryEarly, loadChapterImages } from './request-budget.js';
-import { coverLoader, firstCover } from './cover-loader.js';
+import { coverLoader } from './cover-loader.js';
 import { firstPageCache } from './first-page-cache.js';
-import { loadCover, saveCover, loadDetails, saveDetails } from './cover-cache.js';
+import { loadCover, saveCover, removeCover, loadDetails, saveDetails } from './cover-cache.js';
 import { isIOS, mobileUI } from '../lib/native.js';
 import { localizeComics, localizeDetails, bestLanguage } from './translate.js';
 
@@ -314,9 +314,9 @@ function forgetThumb(sourceId, url) {
 }
 
 // Blobs can leave the LRU without invalidating a mounted disc or book tile.
-// 屏幕外同时 3 张（以前 1 张），同一图床同时 4 张（以前 2 张）：手机原生 HTTP 一个图床本来就开 4–6 条连接
+// 屏幕外总计最多 3 张。同一图床通常 4 张，额外 2 个位置仅给屏内或当前选中的封面。
 const getCoverBlob = coverLoader({
-  load: loadCover, save: saveCover, max: 8, perHost: 4, low: 3, timeout: 10000, keep: isIOS ? 120 : 240,
+  load: loadCover, save: saveCover, remove: removeCover, max: 8, perHost: 4, visiblePerHost: 6, low: 3, timeout: 10000, keep: isIOS ? 120 : 240,
   fetch: async (sourceId, url, signal) => {
     if (coversBlocked(sourceId)) {
       if (probed.has(sourceId)) throw new Error('这个源的封面取不到');
@@ -357,11 +357,21 @@ export async function coverURL(sourceId, url, { near } = {}) {
   if (!url) throw new Error('没有封面');
   return URL.createObjectURL(await getCoverBlob(sourceId, url, near));
 }
-export async function comicCover(book, { near } = {}) {
+export async function comicCover(book, { near, wanted, order, onSelected } = {}) {
   const list = (book?.comics || []).filter(c => c.cover)
     .map((c, i) => ({ c, i, bad: coversBlocked(c.sourceId) ? 1 : 0 }))
     .sort((a, b) => a.bad - b.bad || a.i - b.i).map(x => x.c);
-  const blob = await firstCover(list, (c, hooks) => getCoverBlob(c.sourceId, c.cover, near, hooks));
+  // 漫画加入书架时先存元数据，缩略图可能还未完成。借用已有进度或详情的地址，绝不为补图拉章节。
+  if (!list.length && book?.comic) {
+    const { sourceId, comicId } = book.comic;
+    const sources = await listComicSources();
+    if (!sources.some(s => s.id === sourceId && s.enabled)) return null;
+    const recent = await getProgress(sourceId, comicId);
+    const cover = recent?.cover || (await loadDetails(sourceId + '|' + comicId))?.v?.cover;
+    if (!cover) return null;
+    list.push({ sourceId, cover });
+  }
+  const blob = await getCoverBlob.first(list, near, { wanted, order, onSelected });
   return URL.createObjectURL(blob);
 }
 
