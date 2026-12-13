@@ -12,7 +12,7 @@
   <source media="(max-width: 540px) and (prefers-color-scheme: dark)" srcset="docs/screenshots/phone-home-dark.jpg">
   <source media="(max-width: 540px)" srcset="docs/screenshots/phone-home.jpg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hero-dark.jpg">
-  <img alt="EBOOK 轻小说首页，桌面端展示《三日间的幸福》，iPhone 展示《通往夏天的隧道，再见的出口》" src="docs/screenshots/hero.jpg" width="100%">
+  <img alt="EBOOK 桌面与 iPhone 首页，支持浅色和深色模式" src="docs/screenshots/hero.jpg" width="100%">
 </picture>
 
 ## 下载
@@ -29,14 +29,16 @@ iPhone 需要用 SideStore 签名。安卓和 Windows 可以直接安装。升�
 
 在「探索」按奇幻、校园、科幻、恋爱或悬疑选书。点开封面查看简介和分卷目录，有插图版的作品可以按卷下载。直接搜索书名或作者，可以同时查文库和已启用的书源。同名、同作者的结果合并展示，详情页保留不同来源的下载入口。
 
-![iPhone 渲染图，从左到右为轻小说封面墙、《薇尔莉特·伊芙加登》和深色搜索页](docs/screenshots/mobile.jpg)
+[![浅色探索、深色《血之辙》续读首页与浅色搜索](docs/screenshots/mobile.jpg)](docs/IPHONE.md)
 
 ## 漫画与正文
 
 - **漫画**　点开目录选话，在「阅读方式」切换上下条漫或左右翻页，还能调整阅读方向和宽屏双页。加入书架后保存进度和书签，在线章节仍需联网加载。
 - **正文**　分页或滚动阅读，支持书内搜索、宋体、楷体、黑体和四种纸张。桌面端可选字划线、记笔记。iPhone 分页模式暂不支持长按选字。
 
-![iPhone 深色渲染图，展示漫画《潮汐来信》、正文纸张选项和漫画阅读方式](docs/screenshots/iphone-reader.jpg)
+[![Mythic-Rarity Raid Drops 的字体设置、夜读与纸张选择](docs/screenshots/iphone-reader.jpg)](docs/IPHONE.md#阅读器)
+
+[iPhone 模拟器原图与作品来源](docs/IPHONE.md) · [桌面与手机渲染图](docs/SCREENSHOTS.md)
 
 ## 书架
 
@@ -44,7 +46,7 @@ iPhone 需要用 SideStore 签名。安卓和 Windows 可以直接安装。升�
 
 ![桌面端深色书架，展示轻小说插画封面、续读进度和每周统计](docs/screenshots/shelf.jpg)
 
-[查看完整图集](docs/SCREENSHOTS.md) · 界面使用离线示例数据，图中书目数、书源数和阅读记录仅供演示。
+[查看完整图集](docs/SCREENSHOTS.md) · 桌面书架使用本地示例。新版首页和 iPhone 图集使用联网书目，数量随收录情况变化。
 
 ## 书库与书源
 

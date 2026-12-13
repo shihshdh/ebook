@@ -1,68 +1,46 @@
-# EBOOK · iPhone 阅读图集
+# EBOOK · iPhone
 
-[项目首页](../README.md) · [轻小说](#轻小说) · [正文与排版](#正文与排版) · [漫画](#漫画) · [截图说明](#截图说明)
+[项目首页](../README.md) · [桌面与手机](SCREENSHOTS.md) · [阅读器](#阅读器) · [截图来源](#截图来源)
 
-## 轻小说
+## 选书与续读
 
-### 首页 · 续读与推荐
+| 深色首页 · 血之辙 | 浅色首页 · 三日间的幸福 |
+| :---: | :---: |
+| <a href="screenshots/iphone/blood.png"><img width="330" src="screenshots/iphone/blood.png" alt="深色首页 · 血之辙"></a> | <a href="screenshots/iphone/recommendations.png"><img width="330" src="screenshots/iphone/recommendations.png" alt="浅色首页 · 三日间的幸福"></a> |
 
-打开《潮汐来信》，从上次离开的地方接着读。左右滑过封面，就能翻到下一本推荐。
+| 探索 · 题材分类 | 搜索 · 书库精选 |
+| :---: | :---: |
+| <a href="screenshots/iphone/explore.png"><img width="330" src="screenshots/iphone/explore.png" alt="探索 · 题材分类"></a> | <a href="screenshots/iphone/search.png"><img width="330" src="screenshots/iphone/search.png" alt="搜索 · 书库精选"></a> |
 
-| 继续阅读《潮汐来信》 · 浅色 | 今日推荐《星轨列车》 · 深色 |
-| --- | --- |
-| [![继续阅读《潮汐来信》 · 浅色](screenshots/iphone/browser-home.webp)](screenshots/iphone/browser-home.webp) | [![今日推荐《星轨列车》 · 深色](screenshots/iphone/browser-stars.webp)](screenshots/iphone/browser-stars.webp) |
+| 详情 · 三日间的幸福 | 续读 · Mythic-Rarity Raid Drops |
+| :---: | :---: |
+| <a href="screenshots/iphone/detail.png"><img width="330" src="screenshots/iphone/detail.png" alt="详情 · 三日间的幸福"></a> | <a href="screenshots/iphone/home.png"><img width="330" src="screenshots/iphone/home.png" alt="续读 · Mythic-Rarity Raid Drops"></a> |
 
-### 探索与书架
+## 阅读器
 
-从题材分类找新书，或在「我的书」里按阅读时间排序，也可以直接搜索书名和作者。
+从封面、目录进入 *Mythic-Rarity Raid Drops* 的 Level 1-1。下方两种纸张显示同一段原文，点图可查看原尺寸。
 
-| 探索 · 轻小说分类 | 书架 · 六本插画封面 |
-| --- | --- |
-| [![探索 · 轻小说分类](screenshots/iphone/browser-explore.webp)](screenshots/iphone/browser-explore.webp) | [![书架 · 六本插画封面](screenshots/iphone/browser-library.webp)](screenshots/iphone/browser-library.webp) |
+| 原版封面 | 章节目录 |
+| :---: | :---: |
+| <a href="screenshots/iphone/cover.png"><img width="330" src="screenshots/iphone/cover.png" alt="原版封面"></a> | <a href="screenshots/iphone/contents.png"><img width="330" src="screenshots/iphone/contents.png" alt="章节目录"></a> |
 
-### 搜索与详情
+| 夜读 · Level 1-1 | 纸白 · Level 1-1 |
+| :---: | :---: |
+| <a href="screenshots/iphone/reading.png"><img width="330" src="screenshots/iphone/reading.png" alt="夜读 · Level 1-1"></a> | <a href="screenshots/iphone/day.png"><img width="330" src="screenshots/iphone/day.png" alt="纸白 · Level 1-1"></a> |
 
-搜索支持书名、作者、别名和编号。点开封面，简介、标签和分卷列表会一起展开。
+| 字体与行距 | 纸张选择 |
+| :---: | :---: |
+| <a href="screenshots/iphone/type.png"><img width="330" src="screenshots/iphone/type.png" alt="字体与行距"></a> | <a href="screenshots/iphone/paper.png"><img width="330" src="screenshots/iphone/paper.png" alt="纸张选择"></a> |
 
-| 搜索 · 最近搜过与书库精选 | 详情 · 《潮汐来信》第一卷 |
-| --- | --- |
-| [![搜索 · 最近搜过与书库精选](screenshots/iphone/browser-search.webp)](screenshots/iphone/browser-search.webp) | [![详情 · 《潮汐来信》第一卷](screenshots/iphone/browser-detail.webp)](screenshots/iphone/browser-detail.webp) |
+## 截图来源
 
-### 阅读记录与换书
+EBOOK 0.4.6 在 GitHub Actions 的 macOS 上通过 Xcode 构建，在 **iPhone 16 Pro 模拟器 · iOS 18.5** 中启动。图中为 App 的 WKWebView 实际界面。通过 `xcrun simctl io screenshot` 保存原始 PNG，保留系统状态栏和安全区。模拟器的状态栏时间统一设置为 9:41。
 
-| 书架 · 续读进度和本周阅读时间 | 首页 · 滑到《春日倒计时》 |
-| --- | --- |
-| [![书架 · 续读进度和本周阅读时间](screenshots/iphone/browser-shelf.webp)](screenshots/iphone/browser-shelf.webp) | [![首页 · 滑到《春日倒计时》](screenshots/iphone/browser-spring.webp)](screenshots/iphone/browser-spring.webp) |
+| 画面 | GitHub Actions | 构建提交 |
+| --- | --- | --- |
+| 两种首页与书籍详情 | [运行 49061297485](https://github.com/shihshdh/ebook/actions/runs/49061297485) | [998965e](https://github.com/shihshdh/ebook/commit/998965e54f5520a2479acd9917bcf1c224b41c7c) |
+| 探索、搜索、轻小说续读及阅读器 | [运行 49059606634](https://github.com/shihshdh/ebook/actions/runs/49059606634) | [1813def](https://github.com/shihshdh/ebook/commit/1813def48c26b6a434fa2b1258209e165a6178fa) |
 
-## 正文与排版
+两次运行使用同一版应用代码。模拟器联网载入默认书目，截图时共 4,928 本。书架只显示本机加入的作品。深色首页复现了示例中的《血之辙》第 19 张续读位置，使用[东立出版的第 11 集封面](https://www.bookwalker.com.tw/product/303569)，未展示漫画内页。选书界面的[推荐封面](../public/covers/sources.json)版权归各自权利人。
 
-> 邮局关门前的最后一分钟，我收到了一封寄给明天的信。
-
-| 《潮汐来信》 · 海风送来的信 | 目录 · 跳转到其他章节 |
-| --- | --- |
-| [![《潮汐来信》 · 海风送来的信](screenshots/iphone/browser-reading.webp)](screenshots/iphone/browser-reading.webp) | [![目录 · 跳转到其他章节](screenshots/iphone/browser-toc.webp)](screenshots/iphone/browser-toc.webp) |
-
-| 字体 · 字号、行距与翻页方式 | 纸张 · 夜读、纸白、羊皮与纯黑 |
-| --- | --- |
-| [![字体 · 字号、行距与翻页方式](screenshots/iphone/browser-font.webp)](screenshots/iphone/browser-font.webp) | [![纸张 · 夜读、纸白、羊皮与纯黑](screenshots/iphone/browser-paper.webp)](screenshots/iphone/browser-paper.webp) |
-
-以上为 **Chrome 浏览器模拟 iPhone 视口**，使用本地离线构建。没有叠加系统图标或设备外框。
-
-## 漫画
-
-以下四张为 **iPhone 16 Pro 模拟器**截图。保留系统状态栏和灵动岛区域。测试书名用作标签，封面和带页码的画面由本地脚本绘制。
-
-| 探索 · 漫画分类 | 详情 · 章节列表 |
-| --- | --- |
-| [![探索 · 漫画分类](screenshots/iphone/sim-explore.webp)](screenshots/iphone/sim-explore.webp) | [![详情 · 章节列表](screenshots/iphone/sim-chapters.webp)](screenshots/iphone/sim-chapters.webp) |
-
-| 阅读 · 纵向连续翻看 | 书架 · 回到第六页 |
-| --- | --- |
-| [![阅读 · 纵向连续翻看](screenshots/iphone/sim-comic.webp)](screenshots/iphone/sim-comic.webp) | [![书架 · 回到第六页](screenshots/iphone/sim-shelf.webp)](screenshots/iphone/sim-shelf.webp) |
-
-## 截图说明
-
-- 页面取自 [`b8d1977`](https://github.com/shihshdh/ebook/commit/b8d19771f330467a0e3c93bd0a3a24dbbc3b044f) 的[离线测试构建](../scripts/ios-tour-fixture.mjs)。点击图片可查看 1206 × 2622 像素的完整截图。**本页没有真机截图。**
-- 轻小说与正文使用 Windows 上的 Chrome，通过 Playwright 模拟 402 × 874 的触摸视口、3 倍像素密度和安全区。玻璃效果和字体可能与 iOS 的 WKWebView 有差别。
-- 六本轻小说为演示书目。封面插画由内置 image_gen 生成，书名和作者名为样本排版。《潮汐来信》使用原创试读片段。封面、书目信息和阅读记录在截图前载入测试书库，由应用渲染。搜索词、来源数量和进度仅反映离线样本。
-- 漫画图片来自 [iOS 第 47 次巡检](https://github.com/shihshdh/ebook/actions/runs/49002880577) 通过的 `tour (16pro-dark)` 任务。操作步骤见[模拟器巡检脚本](../scripts/ios-tour.mjs)。
+阅读器使用作者发布的 [*Mythic-Rarity Raid Drops* 英文 EPUB](https://8pr.itch.io/mrrd)，© 2025 eskay，封面插画 [ChaseFOX](https://www.youtube.com/@Chase_Fox)。应用按屏幕宽度重新分页，未改写原文或重绘封面。所展示的授权选段及其排版沿用 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) 许可。仓库不附整本 EPUB。
