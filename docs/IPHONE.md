@@ -50,14 +50,13 @@
 
 ## 截图来源
 
-GitHub Actions 在 macOS 上用 Xcode 构建 EBOOK 0.4.6，启动模拟器中的 App，再用 `xcrun simctl io screenshot` 直接截取 WKWebView 界面。状态栏时间统一为 9:41，原图保留系统状态栏和安全区。
+GitHub Actions 在 macOS 上用 Xcode 构建 EBOOK 0.4.7，启动模拟器中的 App，再用 `xcrun simctl io screenshot` 直接截取 WKWebView 界面。状态栏时间统一为 9:41，原图保留系统状态栏和安全区。
 
 | 画面 | GitHub Actions | 构建提交 |
 | --- | --- | --- |
-| 两种首页与书籍详情 | [运行 49061297485](https://github.com/shihshdh/ebook/actions/runs/49061297485) | [998965e](https://github.com/shihshdh/ebook/commit/998965e54f5520a2479acd9917bcf1c224b41c7c) |
-| 探索、搜索、轻小说续读及阅读器 | [运行 49059606634](https://github.com/shihshdh/ebook/actions/runs/49059606634) | [1813def](https://github.com/shihshdh/ebook/commit/1813def48c26b6a434fa2b1258209e165a6178fa) |
+| 首页、探索、搜索、详情及阅读器 | [运行 49070990083](https://github.com/shihshdh/ebook/actions/runs/49070990083) | [975260c](https://github.com/shihshdh/ebook/commit/975260c58ea5034bf9de042b39e36d2bcc79005e) |
 
-两次运行使用相同的应用代码和默认联网书库。书目数量随上游更新，个人书架只显示已加入或导入的作品。
+模拟器使用默认联网书库。书目数量随上游更新，个人书架只显示已加入或导入的作品。
 
 深色首页在模拟器中恢复了示例的续读进度，使用[《血之辙》第 11 集原版封面](https://www.bookwalker.com.tw/product/303569)，未展示漫画内页。选书界面的[推荐封面](../public/covers/sources.json)版权归各自权利人。
 

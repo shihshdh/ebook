@@ -1,10 +1,10 @@
 # EBOOK 界面图集
 
-[项目首页](../README.md) · [iPhone 原图](IPHONE.md) · [桌面与手机](#桌面与手机) · [轻小说阅读](#轻小说阅读)
+[项目首页](../README.md) · [iPhone 原图](IPHONE.md) · [桌面与手机](#桌面与手机) · [轻小说阅读](#轻小说阅读) · [书架与目录](#书架与目录)
 
 ## 选书与续读
 
-[![浅色探索、深色《血之辙》续读首页、浅色搜索](screenshots/mobile.jpg)](IPHONE.md#选书与续读)
+[![浅色探索、深色《血之辙》续读首页、浅色搜索](screenshots/discover-blood-9e7069a284.jpg)](IPHONE.md#选书与续读)
 
 ### iPhone 16 Pro 模拟器截图
 
@@ -30,23 +30,22 @@ iPhone 首页展示《三日间的幸福》。点「查看详情」可展开简�
 
 ## 轻小说阅读
 
-[![Mythic-Rarity Raid Drops 的续读进度、原版封面和本机书架](screenshots/iphone-shelf.jpg)](IPHONE.md#选书与续读)
+阅读器里打开的是 eskay 的 *Mythic-Rarity Raid Drops*。中间是原版封面，左右两侧分别展示第一章的字体和纸张设置。
 
-[![同一章的字体设置、夜读正文与纸张选项](screenshots/iphone-reader.jpg)](IPHONE.md#阅读器)
+[![iPhone 上的字体面板、轻小说原版封面与纸张面板](screenshots/reader-mythic-2fe596a585.jpg)](IPHONE.md#阅读器)
 
 [原版封面](screenshots/iphone/cover.png) · [章节目录](screenshots/iphone/contents.png) · [夜读](screenshots/iphone/reading.png) · [纸白](screenshots/iphone/day.png)
 
-<details>
-<summary>桌面端其他页面（本地示例）</summary>
+## 书架与目录
 
-以下截图使用较早的本地书目样本，数量只反映当时的测试数据。
+桌面书架列出两本在读作品。打开「最近在读」即可续读，在 iPhone 上点「目录」可跳到指定章节。
 
-[探索](screenshots/explore.jpg) · [搜索](screenshots/search.jpg) · [书籍详情](screenshots/book.jpg) · [书架](screenshots/shelf.jpg)
+[![桌面书架里的《血之辙》和 Mythic-Rarity Raid Drops，以及 iPhone 上的章节目录](screenshots/shelf-night-cfe568752f.jpg)](screenshots/shelf-night-cfe568752f.jpg)
 
-</details>
+书架使用独立的浏览器测试环境，导入了作者发布的 EPUB，并恢复了《血之辙》的示例进度。阅读时长由应用在翻阅 EPUB 时记录。
 
 ## 画面来源
 
-本页为 EBOOK 0.4.6 的设备展示图，外框和背景用于排版。手机画面截自 iPhone 16 Pro 模拟器，桌面首页来自 Windows 上运行项目生产构建的 Chromium 浏览器。两端均联网载入书目。
+本页画面来自 EBOOK 0.4.7 的联网图集，外框和背景用于排版。手机画面截自 iPhone 16 Pro 模拟器，桌面首页与书架来自 Windows 上运行项目生产构建的 Chromium 浏览器。两端均联网载入书目。
 
 *Mythic-Rarity Raid Drops* © 2025 eskay，封面插画 ChaseFOX，节选按 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) 展示。其他书封版权归各自权利人。[查看原始截图、构建记录和作品来源](IPHONE.md#截图来源)。
