@@ -99,7 +99,10 @@ await step('tab-glass-held', `const bar=$('.lg-tabbar'); const items=$$('.lg-tab
   await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
   await sleep(300);const lens=$('.lg-lens'),q=lens.getBoundingClientRect(),canvas=bar.querySelector('canvas');
   const optical=bar.hasAttribute('data-glass-moving');
+  const probe=document.createElement('div');probe.style.cssText='position:fixed;visibility:hidden;padding-bottom:var(--safe-b)';document.body.append(probe);
+  const safe=parseFloat(getComputedStyle(probe).paddingBottom);probe.remove();
   return {visible:getComputedStyle(lens).visibility,filter:getComputedStyle(lens).backdropFilter||getComputedStyle(lens).webkitBackdropFilter,w:q.width,h:q.height,barH:bar.clientHeight,
+    slotW:b.width,safe,dy:q.y+q.height/2-window.__glassEnd.y,bottomGap:innerHeight-q.bottom,
     painted:optical?!!(canvas?.width&&canvas.height&&getComputedStyle(canvas).opacity>0):getComputedStyle(lens).opacity>0, delta:q.x+q.width/2-window.__glassEnd.x};`,{settle:150});
 await step('tab-glass-rest', `const bar=$('.lg-tabbar');bar.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerId:73,isPrimary:true,pointerType:'touch',clientX:__glassEnd.x,clientY:__glassEnd.y}));await until(()=>!bar.hasAttribute('data-lifted'),3000);
   const p=$('.lg-pill').getBoundingClientRect(),a=$('.lg-tabbar a.active')?.getBoundingClientRect();return {delta:a?p.x+p.width/2-a.x-a.width/2:999,lifted:bar.hasAttribute('data-lifted'),target:location.hash};`,{settle:100});
@@ -236,7 +239,15 @@ const required = {
   'home-scrolled': r => r > 0,
   'shelf': r => r === '漫画',
   'plugins': r => r?.length === 1 && r[0] === '本地漫画',
-  'tab-glass-held': r => r?.visible==='visible' && /blur/.test(r.filter) && r.h <= r.barH*1.12 && r.painted && Math.abs(r.delta)<2,
+  // The held capsule grows with the tab slot. Check the settled, unforced
+  // gesture at both ends of the size range, including clearance for Home.
+  'tab-glass-held': r => {
+    if (!r || r.visible !== 'visible' || !/blur/.test(r.filter) || !r.painted) return false;
+    const expectedW = r.slotW + 22;
+    const expectedH = Math.min(r.barH + 12, expectedW * .85);
+    return Math.abs(r.w - expectedW) < 3 && Math.abs(r.h - expectedH) < 3 &&
+      Math.abs(r.delta) < 2 && Math.abs(r.dy) < 1 && r.bottomGap >= (r.safe === 0 ? 6 : 15);
+  },
   'tab-glass-rest': r => Math.abs(r?.delta)<1 && !r.lifted && r.target === '#/shelf',
   'sheet-safe-corners': r => r?.gap>=Math.max(8,r.safe)-1 && r.radius>=30 && r.left>=0 && r.right<=r.width && r.lastBottom>0 && r.lastBottom<r.bodyBottom-8,
   'comic-page-turns': r => r?.total===12 && r.turns.length===5 && r.turns.every(t=>t.loaded) && r.frames>0 && r.black===0,
