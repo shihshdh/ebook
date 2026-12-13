@@ -11,7 +11,8 @@ import { withSource } from './sources.js';
 import { comicBook } from './book.js';
 import { FAMOUS, TOP_RATED } from './famous.js';
 import SEED from './famous-seed.js';
-import { localizeComics } from './translate.js';
+import { acctKey } from '../lib/accounts.js';
+import { localizeComics, translateOn } from './translate.js';
 import { chaptersOf, comicDetails, coversBlocked } from './library.js';
 import { calm } from '../lib/calm.js';
 import { mobileUI } from '../lib/native.js';
@@ -123,7 +124,7 @@ async function fromSource(scope, source, key, cur) {
 // 不认「海贼王同人」这种沾边的。搜到的在本机记 7 天，没搜到的记 1 天（打开的源变了就重搜），第二次打开直接出来
 // 包子漫画排到后面：书全，但封面图床把我们整个拦了（Cloudflare 403），名作要是从它那儿找的，书墙、光盘上全是没图的书衣
 const PREFER = ['copy_manga', 'manhuaren', 'ManHuaGui', 'goda', 'mycomic', 'Komiic', 'baozi', 'ykmh', 'ccc', 'manga_dex'];
-const FAMOUS_KEY = 'comic:famous', DAY = 864e5, HIT_DAYS = 7, MISS_DAYS = 1, TRIES = 6, SEARCH_TIMEOUT = 12000, SIG_V = 4, SEED_DAYS = 120;
+const FAMOUS_KEY = acctKey('comic:famous'), DAY = 864e5, HIT_DAYS = 7, MISS_DAYS = 1, TRIES = 6, SEARCH_TIMEOUT = 12000, SIG_V = 4, SEED_DAYS = 120;
 const famousSlot = limiter(mobileUI ? 2 : 4);   // 和探索页、世界分类各排各的队：名作要先出来
 // 同一个源同时最多搜两部、每次搜完歇 250 毫秒：几十部一起搜，拷贝漫画会限流（返回状态码 210），被拒的那几部就找不到了。
 // 先按源排队、轮到了再占全局名额（反过来的话，排队等拷贝漫画的占着全局名额，别的源也动不了）
@@ -317,7 +318,9 @@ export function forgetComicLists() {
   epoch++;
   emit();
 }
-if (typeof window !== 'undefined') window.addEventListener('librarium:comic-covers', forgetComicLists);
+// 封面可用性由 comicCover 逐张选择备选源。不要因一个图床失败而重拉全部分类。
+const FRESH = 15 * 60_000;
+const MAX_BOOKS = 800;  // 每个账户的全部、五个分类各保留一份。上限只影响落盘，当前书墙不截断。
 
 export function getComicList(enabled, key) {
   const signature = signatureOf(enabled);
@@ -331,10 +334,16 @@ export function getComicList(enabled, key) {
     };
   }
   if (!enabled.length) return blank;
-  return current.lists.get(key) || load(current, key);
+  const list = current.lists.get(key);
+  // 用户已经往下翻时，保留当前书墙和滚动位置，由用户决定何时回到第一页。
+  if (list?.done && !list.paged && !list.loadingMore && Date.now() - list.fetchedAt >= FRESH) {
+    list.refresh();
+    return current.lists.get(key);
+  }
+  return list || load(current, key);
 }
 
-function load(scope, key) {
+function load(scope, key, previous) {
   const { sources, signature, signal } = scope;
   const entry = { ...blank, loadingMore: false, exhausted: false, canLoadMore: false, paused: false };
   scope.lists.set(key, entry);
@@ -342,22 +351,30 @@ function load(scope, key) {
   const got = sources.map(source => ({ source, comics: [], cur: undefined, ids: new Set(), failed: false }));
   const famous = frontList(key), picks = famous.map(() => null);
   entry.pending = famous.length;
-  let saveTimer, carry = [], tail = [];
-  signal.addEventListener('abort', () => clearTimeout(saveTimer), { once: true });
+  const translated = translateOn();
+  let saveTimer, carry = previous?.books || [], tail = [];
+  const active = () => !signal.aborted && scope.lists.get(key) === entry;
+  // 定时器写入前检查 active()，无需给长寿命的 scope 累积每次刷新对应的监听器。
 
-  const show = () => {
-    if (signal.aborted) return;
+  const show = (save = true) => {
+    if (!active()) return;
     Object.assign(entry, compose(famous, picks, got, tail, carry));
     entry.failed = got.filter(g => g.failed).length;
     entry.canLoadMore = got.some(g => !g.failed && g.cur);
     entry.exhausted = entry.done && !entry.canLoadMore && !entry.failed;
     entry.cached = carry.length > 0;
     emit();
-    // 不能把仅从磁盘恢复的书单反复续期。
-    if (carry.length || !entry.books.length) return;
+    // 只在整轮结束后保存可续翻的游标。翻页、命中及迟到的推荐不延长首次拉取的有效期。
+    if (!save || !entry.done || entry.loadingMore || carry.length || !entry.books.length) return;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
-      if (!signal.aborted) idbSet('kv', cacheKey, { signature, at: Date.now(), books: entry.books.slice(0, 160) }).catch(() => {});
+      if (!active() || entry.loadingMore) return;
+      const truncated = entry.books.length > MAX_BOOKS;
+      const books = entry.books.slice(0, MAX_BOOKS);
+      // 截断时不能沿用末页游标，否则中间未落盘的书就跳过了。按需从头补齐并去重。
+      const cursors = got.map(g => [g.source.id, truncated ? {} : g.cur, g.failed]);
+      idbSet('kv', cacheKey, { signature, translated, at: entry.fetchedAt, books, cursors, picks,
+        truncated, paged: entry.paged, paused: entry.paused || truncated }).catch(() => {});
     }, 700);
   };
   // 同一轮本地命中的几十条推荐一次发布，避免每条都重排书墙、重建光盘的动画。
@@ -390,10 +407,11 @@ function load(scope, key) {
   };
 
   const fetchRound = async retry => {
-    if (signal.aborted || entry.loadingMore) return;
+    if (!active() || entry.loadingMore) return;
     const open = got.filter(g => retry ? g.failed : g.cur && !g.failed);
     if (!open.length) return;
     const before = entry.books.length, base = tail, round = [];
+    if (!retry) entry.paged = true;
     entry.loadingMore = true;
     emit();
     try {
@@ -413,14 +431,41 @@ function load(scope, key) {
   };
   entry.more = () => fetchRound(false);
   entry.retry = () => fetchRound(true);
+  entry.refresh = () => {
+    if (!active() || !entry.done || entry.loadingMore) return;
+    scope.categories.clear();
+    load(scope, key, entry);
+  };
 
   (async () => {
-    const saved = await idbGet('kv', cacheKey).catch(() => null);
-    if (signal.aborted) return;
-    if (saved?.signature === signature && Date.now() - saved.at < DAY && Array.isArray(saved.books)) {
+    const saved = previous ? null : await idbGet('kv', cacheKey).catch(() => null);
+    if (!active()) return;
+    const age = Date.now() - saved?.at;
+    if (saved?.signature === signature && age >= 0 && age < DAY && Array.isArray(saved.books)
+        && (saved.translated == null || saved.translated === translated)) {
       carry = saved.books;
-      if (carry.length) show();
+      if (age < FRESH && saved.translated === translated && Array.isArray(saved.cursors)
+          && saved.cursors.every(row => Array.isArray(row) && row.length === 3)
+          && Array.isArray(saved.picks) && saved.picks.length === famous.length
+          && carry.length && carry.length <= MAX_BOOKS && carry.every(b => Array.isArray(b?.comics))) {
+        const cursors = new Map(saved.cursors.map(([id, cur, failed]) => [id, { cur, failed }]));
+        if (got.every(g => cursors.has(g.source.id))) {
+          // 以来源 id 恢复，测速导致排序改变也不会把页码串到另一个源。
+          const ids = new Map(got.map(g => [g.source.id, g.ids]));
+          // 需要重放超限页时，由 compose 按书名去重。否则整页 ID 重复会误判为源不支持分页。
+          if (!saved.truncated) for (const b of carry) for (const c of b.comics) ids.get(c.sourceId)?.add(c.comicId);
+          for (const g of got) Object.assign(g, cursors.get(g.source.id), { started: true });
+          picks.splice(0, picks.length, ...saved.picks);
+          tail = carry;
+          carry = [];
+          entry.fetchedAt = saved.at;
+          Object.assign(entry, { done: true, restored: true, paged: saved.paged, paused: saved.paused, pending: 0 });
+          show(false);
+          return;
+        }
+      }
     }
+    if (carry.length || previous) show();
     // 名作查找可能比普通书单慢得多。分页只等需要的源，谁先回来就先显示。
     famous.forEach(async (f, i) => {
       picks[i] = await findFamous(f, scope).catch(() => null);
@@ -429,20 +474,22 @@ function load(scope, key) {
     });
     await Promise.all(got.map(async g => { await take(g); scheduleShow(); }));
     if (got.some(g => g.comics.length)) carry = [];
+    entry.fetchedAt = Date.now();
     entry.done = true;
     show();
   })();
   return entry;
 }
 
-export function useComicCatalog(enabled, key, worlds) {
+export function useComicCatalog(enabled, key, worlds, visible = true) {
   useSyncExternalStore(subscribe, snapshot);
   const signature = signatureOf(enabled);
   const generation = epoch;
   useEffect(() => {
+    if (!visible && enabled.length && current?.signature === signature) return;
     getComicList(enabled, 'all');
     if (key !== 'all') getComicList(enabled, key);
-  }, [signature, key, generation]);
+  }, [signature, key, generation, visible]);
 
   const lists = current?.signature === signature ? current.lists : null;
   const all = lists?.get('all') || blank;

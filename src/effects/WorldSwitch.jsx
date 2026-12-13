@@ -39,6 +39,8 @@ function AnimatedWorldSwitch({ worlds, active, onChange, collage, total, onSettl
 
   const [shown, setShown] = useState(active || worlds[0]?.id || '');
   const [zoomed, setZoomed] = useState(!!active);
+  // 收起开始时 zoomed 就会变成 false，拼贴要等镜头完全收回后再卸载。
+  const [showComicArt, setShowComicArt] = useState(!!active);
   const spring = useRef(new Spring(active ? 1 : 0, .62, .82));
   const desired = useRef(active);
   const settleRef = useRef(onSettle);
@@ -55,7 +57,8 @@ function AnimatedWorldSwitch({ worlds, active, onChange, collage, total, onSettl
   const skipUntil = useRef(0);
 
   const world = worlds.find(w => w.id === shown) || worlds[0];
-  const categoryLabel = unit === '部漫画' ? '漫画' : unit === '本书' ? '书目' : '轻小说';
+  const comic = unit === '部漫画';
+  const categoryLabel = comic ? '漫画' : unit === '本书' ? '书目' : '轻小说';
 
   // 从各题材拼贴中挑出不重复的现有封面，用于未选中时的视觉层次
   const previewBooks = useMemo(() => {
@@ -113,8 +116,20 @@ function AnimatedWorldSwitch({ worlds, active, onChange, collage, total, onSettl
 
   const advance = () => {
     const want = desired.current;
-    if (!want) { setZoomed(false); if (zoomTo(0)) settleRef.current?.(); return; }
-    if (want === shownRef.current) { setZoomed(true); if (zoomTo(1)) settleRef.current?.(); return; }
+    if (!want) {
+      setZoomed(false);
+      if (zoomTo(0)) {
+        if (comic) setShowComicArt(false);
+        settleRef.current?.();
+      }
+      return;
+    }
+    if (want === shownRef.current) {
+      if (comic) setShowComicArt(true);
+      setZoomed(true);
+      if (zoomTo(1)) settleRef.current?.();
+      return;
+    }
     setZoomed(false);
     if (spring.current.value < .05) setShown(want);
     else zoomTo(0);
@@ -284,7 +299,7 @@ function AnimatedWorldSwitch({ worlds, active, onChange, collage, total, onSettl
     if (next !== activeIndexRef.current) onChange(items[next].id);
   };
 
-  const books = world ? (collage?.[shown] || []) : [];
+  const books = world && (!comic || showComicArt) ? (collage?.[shown] || []) : [];
 
   return (
     <section ref={hero} className="ws" aria-label="题材筛选">
@@ -302,7 +317,8 @@ function AnimatedWorldSwitch({ worlds, active, onChange, collage, total, onSettl
           <div className="ws-preview" aria-hidden="true">
             {previewBooks.map(({ id, book }, i) => (
               <span key={id} className={`ws-preview-card ws-p${i}`}>
-                <Cover book={book} eager priority="auto" alt="" />
+                {/* 窄屏隐藏最后两张预览，交给 Cover 在它们可见时再取漫画封面。 */}
+                <Cover book={book} eager={!comic || i < 3} priority="auto" alt="" />
               </span>
             ))}
           </div>

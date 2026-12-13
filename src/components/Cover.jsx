@@ -22,6 +22,14 @@ const startIO = typeof IntersectionObserver === 'undefined' ? null : new Interse
 const comicIO = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((entries) => {
   for (const e of entries) if (e.isIntersecting) { const w = watch.get(e.target); if (w) { w.start(); comicIO.unobserve(e.target); } }
 }, { rootMargin: '150% 100px' });
+// 漫画区分正在看的封面和即将滚到的封面。只用观察器的结果，不在排队时读布局。
+const screenIO = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(entries => {
+  for (const e of entries) {
+    const w = watch.get(e.target);
+    if (w) w.onscreen = e.isIntersecting && e.intersectionRatio >= .25;
+  }
+  prioritizeVisibleCovers();
+}, { threshold: .25 });
 const nearIO = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((entries) => {
   for (const e of entries) { const w = watch.get(e.target); if (w) w.near = e.isIntersecting; }
   prioritizeVisibleCovers();
@@ -31,7 +39,7 @@ const sizeRO = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver
   for (const e of entries) { const w = watch.get(e.target); if (w && e.contentRect.width > 0) w.size(jacketScale(e.contentRect.width)); }
 });
 
-const Cover = memo(forwardRef(function Cover({ book, className = '', alt, eager = false, priority = 'auto', imgRef, ...rest }, ref) {
+const Cover = memo(forwardRef(function Cover({ book, className = '', alt, eager = false, priority = 'auto', coverOrder, imgRef, ...rest }, ref) {
   const box = useRef(null);
   const [visible, setVisible] = useState(eager || !startIO);
   const [scale, setScale] = useState(0);
@@ -43,10 +51,11 @@ const Cover = memo(forwardRef(function Cover({ book, className = '', alt, eager 
     const io = comic ? comicIO : startIO;
     watch.set(el, watched.current);
     if (!eager) io.observe(el);
+    if (comic) screenIO.observe(el);
     nearIO.observe(el);
     sizeRO?.observe(el);
     if (!sizeRO) watched.current.size(jacketScale(180));
-    return () => { io.unobserve(el); nearIO.unobserve(el); sizeRO?.unobserve(el); watch.delete(el); };
+    return () => { io.unobserve(el); nearIO.unobserve(el); if (comic) screenIO.unobserve(el); sizeRO?.unobserve(el); watch.delete(el); };
   }, [eager, comic]);
   // eager 后来才变成 true（光盘翻到跟前）也要马上去取：useState(eager) 只认第一次，光盘上又常常等不到进视口的判定，盘就一直没图
   useEffect(() => {
@@ -54,8 +63,13 @@ const Cover = memo(forwardRef(function Cover({ book, className = '', alt, eager 
     if (eager || priority === 'high') prioritizeVisibleCovers();
   }, [eager, priority]);
   watched.current.priority = priority;
-  const near = () => watched.current.priority === 'high' || (watched.current.priority !== 'low' && watched.current.near);
-  const { url, real, onError } = useCover(book, visible, near, scale);
+  const near = () => {
+    const w = watched.current;
+    if (w.priority === 'high') return 3;
+    if (w.priority === 'low') return 0;
+    return comic && w.onscreen ? 2 : Number(w.near);
+  };
+  const { url, real, onError } = useCover(book, visible, near, scale, coverOrder);
   const j = !real && book ? jacketPalette(book) : null;
   const style = j ? { background: `linear-gradient(to bottom right, ${j.bg}, ${j.bg2})`, ...rest.style } : rest.style;
   return (

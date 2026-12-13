@@ -5,7 +5,7 @@
 //   3. Bangumi 条目封面（原站封面加载失败时才查）
 //   4. 生成封面：按书名哈希挑一套"精装书衣"配色，竖排书名 + 金箔线框（画法见 jacket-art.js，后台线程里画，见 jacket.js）
 // 生成封面不是兜底的灰块，而是整站视觉的一部分——光盘、瀑布流、文件夹里大部分书会用它。
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { idbGet, idbSet, idbDel } from './idb.js';
 import { raceImage } from './net.js';
 import { isIOS, nativeRequest } from './native.js';
@@ -17,7 +17,12 @@ export { cleanTitle };
 
 // Loaded only when a comic cover is requested. Intersection changes wake the queue
 // immediately, instead of waiting for an unrelated slow background image.
-let comicAPI;
+let comicAPI, comicModule;
+// 共用一次动态导入，让同屏卡片在同一轮提交查图，避免每个 import 的回调分批抢占队列。
+function comicLibrary() {
+  if (!comicModule) comicModule = import('../comic/library.js').then(m => (comicAPI = m), e => { comicModule = null; throw e; });
+  return comicModule;
+}
 export function prioritizeVisibleCovers() {
   if (waiting.length) drain();
   comicAPI?.prioritizeComicCovers();
@@ -190,10 +195,11 @@ function forgetCover(src) {
  * 组件里用：先给生成封面（后台线程画，画好前 Cover 垫这本书的底色），visible 为真时先取原站封面、失败再查 Bangumi，拿到再换。
  * 返回的 onError 要挂到 <img> 上：真封面加载失败时退回生成封面并重新找。
  * @param {object} book  需要 title / author / publisher；书架条目可带 cover
- * @param {() => boolean} [near]  这本此刻在不在屏幕附近（排队时屏幕上的先加载）；不传当作在
+ * @param {() => boolean | number} [near]  这本此刻在不在屏幕附近（排队时屏幕上的先加载）；不传当作在
  * @param {number} [scale]  生成封面画多大（jacketScale，按封面显示的宽度）；0 = 还不知道，先不画
+ * @param {number} [coverOrder] 书墙按书目序号取图，避免一列抢占整批。
  */
-export function useCover(book, visible = true, near, scale = 0) {
+export function useCover(book, visible = true, near, scale = 0, coverOrder) {
   // 书架条目（下载时从 EPUB 里取封面）：纯文本版 EPUB 里没有封面，以前只能拿「化物语(物语系列一) · 上卷」这种书名去 Bangumi 碰运气，
   // 网络一抖就时有时无。现在按 bookId 借书目里那本书的原站封面，和探索页走同一条（排队 + 记住地址）的路
   const [brokenOwn, setBrokenOwn] = useState('');
@@ -202,12 +208,18 @@ export function useCover(book, visible = true, near, scale = 0) {
   const own = book?.cover && book.cover !== brokenOwn ? book.cover : local !== brokenLocal ? local : '';
   const catalogBook = useCatalogBook(!own ? book?.bookId : undefined);
   const src = book?.coverSrc || catalogBook?.coverSrc || '';
-  const comicIdentity = book?.source === 'comic' ? JSON.stringify(book.comics?.map(c => [c.sourceId, c.cover])) : '';
+  const comicIdentity = book?.source === 'comic' ? JSON.stringify(book.comics?.map(c => [c.sourceId, c.cover]) ?? book.comic) : '';
   const ident = own || (book ? `${book.id || ''}|${book.title || ''}|${book.author || ''}` : '');
+  const heldComic = useRef(null);
   const [found, setFound] = useState('');   // 找到的真封面
   const [jacket, setJacket] = useState(() => (book && !own ? jacketNow(book, scale) : ''));
   const [attempt, setAttempt] = useState(0);   // 重试次数（最多 3 次，防止坏地址来回跳）
   useEffect(() => { setFound(''); setJacket(book && !own ? jacketNow(book, scale) : ''); setAttempt(0); }, [ident]);
+  // 搜索结果追加来源时保留已显示的 URL。换书、解码失败、卸载时归还它。
+  useEffect(() => () => {
+    if (heldComic.current) URL.revokeObjectURL(heldComic.current.url);
+    heldComic.current = null;
+  }, [ident, attempt]);
   // 生成封面：知道显示多大就排队画（后台线程，屏幕上的先画）；已经找到真封面就不画（真封面万一显示失败，found 清空后再画）
   useEffect(() => {
     if (!book || own || found || !scale) return;
@@ -221,15 +233,29 @@ export function useCover(book, visible = true, near, scale = 0) {
     // 漫画：封面要带源给的防盗链请求头，只能经那个源的沙箱去取（comic/library.js，按需加载）。几个源里都有的一个个试
     // （有的源图床整个被拦，比如包子漫画）；都取不到才是生成的书衣
     if (book.source === 'comic') {
-      setFound('');
-      let owned = '';
-      if (book.comics?.some(c => c.cover)) import('../comic/library.js')
-        .then(m => { comicAPI = m; return m.comicCover(book, { near: () => alive && (!near || near()) }); })
-        .then(u => { if (alive) { owned = u; setFound(u); } else URL.revokeObjectURL(u); }, () => {
+      const held = heldComic.current;
+      if (held?.sources?.length && held.sources.every(old =>
+        book.comics?.some(c => c.sourceId === old.sourceId && c.cover === old.cover))) return;
+      if (held) {
+        URL.revokeObjectURL(held.url);
+        heldComic.current = null;
+        setFound('');
+      }
+      const sources = book.comics?.filter(c => c.cover);
+      let invalidate;
+      if (sources?.length || book.comic) comicLibrary()
+        .then(m => m.comicCover(book, { near, wanted: () => alive, order: coverOrder,
+          onSelected: discard => { invalidate = discard; } }))
+        .then(u => {
+          if (!u) return;
+          if (!alive) { URL.revokeObjectURL(u); return; }
+          heldComic.current = { url: u, sources, invalidate };
+          setFound(u);
+        }, () => {
           // 超时多半是一时的（手机网络、源站慢）：隔得越来越久再试，最多 5 次。以前 3 次就一直停在生成的书衣上
           if (alive && attempt < 5) retry = setTimeout(() => setAttempt(a => a + 1), 3500 * (attempt + 1));
         });
-      return () => { alive = false; clearTimeout(retry); if (owned) URL.revokeObjectURL(owned); };
+      return () => { alive = false; clearTimeout(retry); };
     }
     const later = () => { if (attempt < 3) retry = setTimeout(() => { if (alive) setAttempt(a => a + 1); }, 6000); };
     // 查 Bangumi 用书目里的书名和别名（书架条目的书名带「· 上卷」，搜不准）
@@ -244,17 +270,24 @@ export function useCover(book, visible = true, near, scale = 0) {
     if (src) sourceCover(src, () => alive && (!near || near())).then(u => { if (!alive) return; if (u) setFound(u); else viaBangumi(); });
     else viaBangumi();
     return () => { alive = false; clearTimeout(retry); };
-  }, [book?.id, book?.title, comicIdentity, visible, attempt, src, own]);
+  }, [book?.id, book?.title, ident, comicIdentity, visible, attempt, src, own]);
   const real = !!(own || found);
-  const onError = () => {
+  const onError = event => {
     if (own) {
       if (own === book.cover) setBrokenOwn(own);
       if (own === local) setBrokenLocal(own);
       return;
     }
     if (!found) return;
+    if (book.source === 'comic') {
+      const held = heldComic.current, img = event.currentTarget;
+      // 已换书或换地址的迟到事件不能清掉新图。即使重试次数用尽也释放失效 URL。
+      if (!held || held.url !== found || img.src !== held.url || (img.currentSrc && img.currentSrc !== held.url)) return;
+      held.invalidate();
+      URL.revokeObjectURL(held.url);
+      heldComic.current = null;
+    } else if (src) forgetCover(src);
     setFound('');
-    if (src) forgetCover(src);
     if (book.source === 'pick') forgetPick(book);
     setAttempt(a => (a < 3 ? a + 1 : a));
   };

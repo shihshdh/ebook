@@ -12,7 +12,7 @@ const mocks = {
   './cover-cache.js': {
     loadDetails: async key => disk.get(key),
     saveDetails: (key, v) => disk.set(key, { v, at: Date.now() }),
-    loadCover() {}, saveCover() {},
+    loadCover() {}, saveCover() {}, removeCover() {},
   },
 };
 globalThis.comicMocks = mocks;
